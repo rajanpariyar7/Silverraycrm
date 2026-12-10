@@ -1,46 +1,48 @@
 import Foundation
 
-enum UserRole: String, Codable, CaseIterable {
-    case superAdmin = "SUPER_ADMIN"
+enum UserRole: String, Codable {
     case admin = "ADMIN"
-    case salesperson = "SALES_PERSON"
+    case salesperson = "SALESPERSON"
+}
 
-    var displayName: String {
+enum LeadStage: String, CaseIterable, Codable, Identifiable {
+    case newLead = "NEW_LEAD"
+    case contacted = "CONTACTED"
+    case appraisalBooked = "APPRAISAL_BOOKED"
+    case listed = "LISTED"
+    case inspection = "INSPECTION"
+    case negotiation = "NEGOTIATION"
+    case underContract = "UNDER_CONTRACT"
+    case settled = "SETTLED"
+
+    var id: String { rawValue }
+
+    var label: String {
         switch self {
-        case .superAdmin: return "Super Admin (All Roles)"
-        case .admin: return "Admin"
-        case .salesperson: return "Sales Person"
+        case .newLead: return "New Lead"
+        case .contacted: return "Contacted"
+        case .appraisalBooked: return "Appraisal"
+        case .listed: return "Listed"
+        case .inspection: return "Inspection"
+        case .negotiation: return "Negotiation"
+        case .underContract: return "Contract"
+        case .settled: return "Settled"
         }
     }
 
-    static func from(_ raw: String?) -> UserRole {
-        switch raw?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
-        case "SUPER_ADMIN", "SUPERADMIN", "SUPER ADMIN":
-            return .superAdmin
-        case "ADMIN":
-            return .admin
-        default:
-            return .salesperson
-        }
+    var nextStage: LeadStage {
+        let all = LeadStage.allCases
+        guard let idx = all.firstIndex(of: self), idx + 1 < all.count else { return self }
+        return all[idx + 1]
     }
 }
 
-struct AuthorizedStaffUser: Identifiable, Codable, Hashable {
-    var id: String { email.lowercased() }
-    let email: String
-    var name: String
-    var role: String
-    var password: String
-    var mobile: String
-    var addedBy: String
-    var createdAt: Date
-
-    var resolvedRole: UserRole {
-        if email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == SilverRayConfig.superAdminEmail {
-            return .superAdmin
-        }
-        return UserRole.from(role)
-    }
+enum TaskPriority: String, CaseIterable, Codable, Identifiable {
+    case high = "HIGH"
+    case medium = "MEDIUM"
+    case low = "LOW"
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
 }
 
 struct CRMUser: Identifiable, Codable, Hashable {
@@ -49,116 +51,95 @@ struct CRMUser: Identifiable, Codable, Hashable {
     let email: String
     let role: UserRole
     let title: String
-    var mobile: String = ""
-    var addedBy: String = SilverRayConfig.superAdminEmail
-    var isGoogleLinked: Bool = false
-
-    var isSuperAdmin: Bool { role == .superAdmin }
-    var isAdmin: Bool { role == .admin || role == .superAdmin }
-    var canManageAuthorizedEmails: Bool { isAdmin || isSuperAdmin }
-    var canViewAllSalesPersonsContacts: Bool { isSuperAdmin }
-
-    var roleBadgeText: String {
-        switch role {
-        case .superAdmin: return "SUPER ADMIN • ALL ROLES"
-        case .admin: return "ADMIN"
-        case .salesperson: return "SALES PERSON"
-        }
-    }
+    var branch: String = "Geebung HQ, QLD"
 }
 
 struct ClientRecord: Identifiable, Codable, Hashable {
     let id: String
-    var sheetId: Int
     var firstName: String
     var lastName: String
-    var name: String
     var email: String
     var mobile: String
-    var birthdate: String // MM-DD or YYYY-MM-DD
-    var company: String
-    var address: String
     var suburb: String
     var state: String
     var postcode: String
-    var notes: String
-    var properties: String
-    var status: String // Active, Contacted, Closed
     var classification: String
     var interestedProperty: String
     var budgetRange: String
-    var createdBy: String
     var assignedSalespersonId: String
     var assignedSalespersonName: String
     var marketingConsent: Bool
-    var updatedAt: Date
+    var dateOfBirth: String
+    var notes: String = ""
 
-    var fullName: String {
-        let joined = "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces)
-        return joined.isEmpty ? name : joined
-    }
+    var fullName: String { "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces) }
 }
 
-struct CRMTaskRecord: Identifiable, Codable, Hashable {
+struct LeadRecord: Identifiable, Codable, Hashable {
     let id: String
-    var sheetId: Int
     var title: String
-    var description: String
-    var dueDate: Date
-    var priority: String // Low, Medium, High, Urgent
-    var assignedToUser: String
-    var clientId: String?
+    var clientId: String
     var clientName: String
-    var isCompleted: Bool
-    var createdAt: Date
+    var propertyAddress: String
+    var estimatedValueAud: Int
+    var stage: LeadStage
+    var assignedSalespersonId: String
+    var assignedSalespersonName: String
 }
 
-struct CRMDealRecord: Identifiable, Codable, Hashable {
+struct CRMTask: Identifiable, Codable, Hashable {
     let id: String
-    var sheetId: Int
     var title: String
-    var value: String
-    var stage: String // Lead, Qualified, Proposal, Negotiation, Closed Won
-    var clientId: String?
-    var notes: String
+    var clientId: String
+    var clientName: String
+    var dueDate: String
+    var dueTime: String
+    var category: String
+    var priority: TaskPriority
+    var completed: Bool
+    var assignedSalespersonId: String
+    var assignedSalespersonName: String
 }
 
-struct ContactHistoryRecord: Identifiable, Codable, Hashable {
+struct BirthdayReminder: Identifiable, Hashable {
+    var id: String { client.id }
+    let client: ClientRecord
+    let daysUntil: Int
+    let nextBirthdayDisplay: String
+    let turningAge: Int
+}
+
+struct CommunicationLog: Identifiable, Codable, Hashable {
     let id: String
     var clientId: String
-    var contactDate: Date
-    var type: String
-    var notes: String
+    var clientName: String
+    var channel: String
+    var subject: String
+    var summary: String
+    var timestamp: String
+    var staffName: String
 }
 
-struct CampaignTemplate: Identifiable, Codable, Hashable {
+struct EmailTemplateModel: Identifiable, Codable, Hashable {
     let id: String
     var name: String
     var category: String
     var subject: String
-    var emailBody: String
-    var smsBody: String
+    var bodyHtml: String
     var imageUrl: String
     var imageLinkUrl: String
     var imageAlt: String
 }
 
-struct SentCampaignRecord: Identifiable, Codable, Hashable {
+struct SMSTemplateModel: Identifiable, Codable, Hashable {
     let id: String
-    let channel: String // "Email" or "SMS"
-    let mode: String
-    let title: String
-    let subjectOrPreview: String
-    let recipientCount: Int
-    let hasImageAttachment: Bool
-    let linkUrl: String
-    let sentDateFormatted: String
-    let sentTimestamp: TimeInterval
+    var name: String
+    var category: String
+    var messageBody: String
 }
 
 enum BulkEmailProvider: String, CaseIterable, Identifiable {
-    case sendpaw = "SendPaw SMTP (no-reply@mail.silverray.com.au)"
-    case gmail = "Gmail (OAuth / Native)"
+    case gmail = "Gmail Workspace OAuth"
     case resend = "Resend Bulk API"
     case sendgrid = "SendGrid Mail v3"
     case mailgun = "Mailgun API"
@@ -167,212 +148,89 @@ enum BulkEmailProvider: String, CaseIterable, Identifiable {
 }
 
 enum BulkSMSProvider: String, CaseIterable, Identifiable {
-    case nativeSms = "iPhone Messages / Bulk SMS"
     case crmRelay = "CRM Verified SMS Relay"
     case twilio = "Twilio SMS"
     case messageMedia = "MessageMedia AU"
     case clickSend = "ClickSend AU"
+    case custom = "Custom SMS API"
     var id: String { rawValue }
 }
 
-enum SilverRayConfig {
-    static let spreadsheetId = "1WvNTb1zHc6ltByj_y0v-OPlpGQPlHKae"
-    static let spreadsheetUrl = "https://docs.google.com/spreadsheets/d/1WvNTb1zHc6ltByj_y0v-OPlpGQPlHKae/edit"
-    static let firestoreDatabaseId = "silverraycrm"
-    static let superAdminEmail = "rajanpariyar.com.np@gmail.com"
-    static let defaultAdminEmail = "aroon@silverray.com.au"
-    static let defaultAdminGmail = "aroon.silverray@gmail.com"
-}
-
 enum StaffRoster {
-    static let initialAuthorizedUsers: [AuthorizedStaffUser] = [
-        AuthorizedStaffUser(email: SilverRayConfig.superAdminEmail, name: "Rajan Pariyar (Super Admin)", role: UserRole.superAdmin.rawValue, password: "", mobile: "+61 400 999 888", addedBy: SilverRayConfig.superAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: SilverRayConfig.defaultAdminEmail, name: "Aroon (Admin)", role: UserRole.admin.rawValue, password: "", mobile: "+61 400 000 001", addedBy: SilverRayConfig.superAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: SilverRayConfig.defaultAdminGmail, name: "Aroon (Admin)", role: UserRole.admin.rawValue, password: "", mobile: "+61 400 000 001", addedBy: SilverRayConfig.superAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "aman@silverray.com.au", name: "Aman", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "salesdirector.silverray@gmail.com", name: "Aman (Sales Director)", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "ash@silverray.com.au", name: "Ash", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "bdm.silverray@gmail.com", name: "Ash (BDM)", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "aviskar@silverray.com.au", name: "Aviskar", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "salesperson2.silverray@gmail.com", name: "Aviskar", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "haider@silverray.com.au", name: "Haider", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "salesperson1.silverray@gmail.com", name: "Haider", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "info@silverray.com.au", name: "Silverray Info", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "silverrayrealty@gmail.com", name: "Silverray Realty", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "jasprincii@silverray.com.au", name: "Jasprincii", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "bdmhead.silverray@gmail.com", name: "Jasprincii (BDM Head)", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "jatinder@silverray.com.au", name: "Jatinder", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "rea.silverray@gmail.com", name: "Jatinder (REA)", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "nabin@silverray.com.au", name: "Nabin", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "rea1.silverray@gmail.com", name: "Nabin (REA 1)", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "robin@silverray.com.au", name: "Robin", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "salesperson.silverray@gmail.com", name: "Robin", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date()),
-        AuthorizedStaffUser(email: "rental@silverray.com.au", name: "Silver Ray Rentals", role: UserRole.salesperson.rawValue, password: "", mobile: "", addedBy: SilverRayConfig.defaultAdminEmail, createdAt: Date())
+    static let allStaff: [CRMUser] = [
+        CRMUser(id: "user_admin_rajan", name: "Rajan Pariyar", email: "rajanpariyar.com.np@gmail.com", role: .admin, title: "Principal Director & Administrator"),
+        CRMUser(id: "user_admin_info", name: "Silver Ray Admin Desk", email: "info@silverray.com.au", role: .admin, title: "Agency Administrator"),
+        CRMUser(id: "user_sales_aman", name: "Aman (Sales Director)", email: "aman@silverray.com.au", role: .salesperson, title: "Sales Director"),
+        CRMUser(id: "user_sales_aroon", name: "Aroon", email: "aroon@silverray.com.au", role: .salesperson, title: "Property Consultant"),
+        CRMUser(id: "user_sales_ash", name: "Ash", email: "ash@silverray.com.au", role: .salesperson, title: "Business Development Manager"),
+        CRMUser(id: "user_sales_aviskar", name: "Aviskar", email: "aviskar@silverray.com.au", role: .salesperson, title: "Salesperson"),
+        CRMUser(id: "user_sales_haider", name: "Haider", email: "haider@silverray.com.au", role: .salesperson, title: "Salesperson"),
+        CRMUser(id: "user_sales_jasprincii", name: "Jasprincii", email: "jasprincii@silverray.com.au", role: .salesperson, title: "Head of BDM"),
+        CRMUser(id: "user_sales_jatinder", name: "Jatinder", email: "jatinder@silverray.com.au", role: .salesperson, title: "Real Estate Agent"),
+        CRMUser(id: "user_sales_nabin", name: "Nabin", email: "nabin@silverray.com.au", role: .salesperson, title: "Real Estate Agent"),
+        CRMUser(id: "user_sales_robin", name: "Robin", email: "robin@silverray.com.au", role: .salesperson, title: "Salesperson"),
+        CRMUser(id: "user_sales_rental", name: "Silver Ray Rentals", email: "rental@silverray.com.au", role: .salesperson, title: "Property Management & Leasing"),
     ]
 
-    static func resolve(_ email: String, from users: [AuthorizedStaffUser] = initialAuthorizedUsers) -> AuthorizedStaffUser? {
-        let clean = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return users.first { $0.email.lowercased() == clean }
+    static func resolveByEmail(_ email: String) -> CRMUser? {
+        let normalized = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return allStaff.first { $0.email.lowercased() == normalized }
     }
-}
-
-struct SmsSegmentInfo {
-    let charCount: Int
-    let segmentCount: Int
-    let isUnicode: Bool
-}
-
-func calculateSmsSegments(_ text: String) -> SmsSegmentInfo {
-    let gsm7Basic = Set("@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà")
-    let gsm7Extended = Set("^{}\\[~]|€")
-    var isUnicode = false
-    var gsmLen = 0
-    for ch in text {
-        if gsm7Basic.contains(ch) {
-            gsmLen += 1
-        } else if gsm7Extended.contains(ch) {
-            gsmLen += 2
-        } else {
-            isUnicode = true
-            break
-        }
-    }
-    let effective = isUnicode ? text.count : gsmLen
-    let singleLimit = isUnicode ? 70 : 160
-    let multiLimit = isUnicode ? 67 : 153
-    let segments: Int
-    if effective == 0 {
-        segments = 0
-    } else if effective <= singleLimit {
-        segments = 1
-    } else {
-        segments = (effective + multiLimit - 1) / multiLimit
-    }
-    return SmsSegmentInfo(charCount: effective, segmentCount: segments, isUnicode: isUnicode)
 }
 
 enum DefaultTemplatesCatalog {
-    static let templates: [CampaignTemplate] = [
-        CampaignTemplate(
-            id: "blank",
-            name: "Blank",
-            category: "Custom",
-            subject: "",
-            emailBody: "Hi [FirstName],\n\n",
-            smsBody: "Hi [FirstName], ",
-            imageUrl: "",
-            imageLinkUrl: "",
-            imageAlt: "Silver Ray Realty"
+    static let emailTemplates: [EmailTemplateModel] = [
+        EmailTemplateModel(
+            id: "tpl_offer_buy_sell_rent",
+            name: "Exclusive Buy, Sell & Rent Offers",
+            category: "Offers & Discounts",
+            subject: "Exclusive Silver Ray Offer for {{firstName}} — Buy, Sell or Lease",
+            bodyHtml: "<p>Hi {{firstName}},</p><p>Save on your next move across North Brisbane & QLD with Silver Ray Realty.</p><p>Warm regards,<br/>{{salespersonName}} — Silver Ray Realty</p>",
+            imageUrl: "https://silverray.com.au/wp-content/uploads/offer-banner.jpg",
+            imageLinkUrl: "https://silverray.com.au/offers",
+            imageAlt: "Silver Ray Realty Property Offers"
         ),
-        CampaignTemplate(
-            id: "buy_offers",
-            name: "Buy Offers & Discounts",
-            category: "Buy Offer",
-            subject: "Exclusive Buyer Offers & Off-Market Deals | Silver Ray Realty",
-            emailBody: "Hi [FirstName],\n\nLooking to buy your next home or investment property? Silver Ray Realty currently has priority buyer offers and off-market listings available with exclusive buyer incentives.\n\nReply to this email or call us today to arrange a private viewing tailored to your budget and preferred suburbs.\n\nWarm regards,\nSilver Ray Realty Pty Ltd\nGeebung, QLD 4034\nhttps://silverray.com.au",
-            smsBody: "Hi [FirstName], exclusive buyer offers & off-market homes are now available at Silver Ray Realty! Reply YES or visit https://silverray.com.au for details. Opt out: reply STOP",
-            imageUrl: "",
-            imageLinkUrl: "https://silverray.com.au",
-            imageAlt: "Silver Ray Realty Buyer Offers"
+        EmailTemplateModel(
+            id: "tpl_new_listings",
+            name: "North Brisbane New Listings",
+            category: "Listings",
+            subject: "Just Listed in Geebung & North Brisbane for {{firstName}}",
+            bodyHtml: "<p>Hi {{firstName}},</p><p>Preview our newest residential listings across Geebung, Chermside & North Brisbane before open homes.</p><p>Warm regards,<br/>{{salespersonName}}</p>",
+            imageUrl: "https://silverray.com.au/wp-content/uploads/listings-banner.jpg",
+            imageLinkUrl: "https://silverray.com.au/listings",
+            imageAlt: "Silver Ray Realty New Listings"
         ),
-        CampaignTemplate(
-            id: "sell_offers",
-            name: "Sell Offers & Discounts",
-            category: "Sell Offer",
-            subject: "Special Seller Offer: Reduced Commission & Free Appraisal",
-            emailBody: "Hi [FirstName],\n\nThinking of selling? Silver Ray Realty is offering qualified homeowners a complimentary market appraisal plus special discounted marketing & commission packages this month.\n\nLet our experienced team help you achieve the best possible sale price.\n\nWarm regards,\nSilver Ray Realty Pty Ltd\nGeebung, QLD 4034\nhttps://silverray.com.au",
-            smsBody: "Hi [FirstName], thinking of selling? Book a FREE appraisal with Silver Ray Realty & unlock special discounted seller packages. Visit https://silverray.com.au. Opt out: reply STOP",
-            imageUrl: "",
-            imageLinkUrl: "https://silverray.com.au",
-            imageAlt: "Silver Ray Realty Seller Packages"
-        ),
-        CampaignTemplate(
-            id: "rental_offers",
-            name: "Rental Offers & Discounts",
-            category: "Rent Offer",
-            subject: "Rental Specials & Property Management Offers | Silver Ray Realty",
-            emailBody: "Hi [FirstName],\n\nWhether you are searching for a quality rental home or looking for stress-free property management with discounted onboarding fees, Silver Ray Realty is here to help.\n\nReach out today to view our latest rental listings or request a rental yield assessment.\n\nWarm regards,\nSilver Ray Realty Pty Ltd\nGeebung, QLD 4034\nhttps://silverray.com.au",
-            smsBody: "Hi [FirstName], check out Silver Ray Realty's latest rental listings & landlord management fee discounts! Contact us or visit https://silverray.com.au. Opt out: reply STOP",
-            imageUrl: "",
-            imageLinkUrl: "https://silverray.com.au",
-            imageAlt: "Silver Ray Realty Rentals"
-        ),
-        CampaignTemplate(
-            id: "birthday",
-            name: "Birthday Wishes",
+        EmailTemplateModel(
+            id: "tpl_birthday_wishes",
+            name: "Warm Client Birthday Wishes",
             category: "Birthday",
-            subject: "Happy Birthday [FirstName] from Silver Ray Realty!",
-            emailBody: "Dear [FirstName],\n\nWishing you a wonderful Happy Birthday filled with joy, good health, and success!\n\nThank you for being a valued part of the Silver Ray Realty community. Please let us know if we can ever assist with your property plans.\n\nWarmest wishes,\nSilver Ray Realty Pty Ltd\nhttps://silverray.com.au",
-            smsBody: "Happy Birthday [FirstName]! Wishing you joy, health & prosperity from the team at Silver Ray Realty (https://silverray.com.au). Opt out: reply STOP",
-            imageUrl: "",
+            subject: "Happy Birthday {{firstName}} from Silver Ray Realty!",
+            bodyHtml: "<p>Dear {{firstName}},</p><p>Wishing you a wonderful birthday and year ahead! Thank you for being part of the Silver Ray Realty community.</p><p>Warmest wishes,<br/>{{salespersonName}}</p>",
+            imageUrl: "https://silverray.com.au/wp-content/uploads/birthday-banner.jpg",
             imageLinkUrl: "https://silverray.com.au",
             imageAlt: "Happy Birthday from Silver Ray Realty"
         ),
-        CampaignTemplate(
-            id: "dashain_tihar",
-            name: "Dashain & Tihar",
+        EmailTemplateModel(
+            id: "tpl_festival_greetings",
+            name: "Season & Festival Greetings",
             category: "Festival",
-            subject: "Happy Dashain & Tihar! Festive Wishes from Silver Ray Realty",
-            emailBody: "Namaste [FirstName],\n\nWishing you and your family a joyful Dashain and a bright, prosperous Tihar!\n\nTo celebrate this auspicious festive season, Silver Ray Realty is pleased to offer special festive discounts on property appraisals, buyer consultations, and listing packages.\n\nWarm festive regards,\nSilver Ray Realty Pty Ltd\nGeebung, QLD 4034\nhttps://silverray.com.au",
-            smsBody: "Namaste [FirstName]! Wishing you & your family a Happy Dashain & Tihar from Silver Ray Realty! Enjoy special festive property offers at https://silverray.com.au. Opt out: reply STOP",
-            imageUrl: "",
+            subject: "Warm Festive Wishes {{firstName}} — Silver Ray Realty",
+            bodyHtml: "<p>Dear {{firstName}},</p><p>Wishing you and your family health, joy and prosperity this festive season.</p><p>Warm regards,<br/>{{salespersonName}}</p>",
+            imageUrl: "https://silverray.com.au/wp-content/uploads/festival-banner.jpg",
             imageLinkUrl: "https://silverray.com.au",
-            imageAlt: "Dashain and Tihar Wishes"
-        ),
-        CampaignTemplate(
-            id: "christmas",
-            name: "Christmas",
-            category: "Festival",
-            subject: "Merry Christmas & Season's Greetings | Silver Ray Realty",
-            emailBody: "Hi [FirstName],\n\nWishing you and your loved ones a Merry Christmas and a joyful holiday season!\n\nThank you for your trust and support throughout the year. Keep an eye out for our holiday property specials.\n\nWarm regards,\nSilver Ray Realty Pty Ltd\nGeebung, QLD 4034\nhttps://silverray.com.au",
-            smsBody: "Merry Christmas [FirstName]! Warm wishes to you & your family from Silver Ray Realty. Visit https://silverray.com.au for holiday property updates. Opt out: reply STOP",
-            imageUrl: "",
-            imageLinkUrl: "https://silverray.com.au",
-            imageAlt: "Merry Christmas from Silver Ray Realty"
-        ),
-        CampaignTemplate(
-            id: "international_new_year",
-            name: "International New Year",
-            category: "New Year",
-            subject: "Happy New Year! Fresh Property Opportunities | Silver Ray Realty",
-            emailBody: "Hi [FirstName],\n\nHappy New Year from all of us at Silver Ray Realty! May this year bring new milestones, happiness, and prosperity to you and your family.\n\nIf buying, selling, or investing is on your goals for the year ahead, we'd love to help.\n\nBest regards,\nSilver Ray Realty Pty Ltd\nhttps://silverray.com.au",
-            smsBody: "Happy New Year [FirstName]! Wishing you a prosperous year ahead from Silver Ray Realty. Explore new property opportunities at https://silverray.com.au. Opt out: reply STOP",
-            imageUrl: "",
-            imageLinkUrl: "https://silverray.com.au",
-            imageAlt: "Happy New Year from Silver Ray Realty"
-        ),
-        CampaignTemplate(
-            id: "nepali_new_year",
-            name: "Nepali New Year",
-            category: "New Year",
-            subject: "Naya Barsha ko Shubhakamana! | Silver Ray Realty",
-            emailBody: "Namaste [FirstName],\n\nNaya Barsha ko hardik mangalmaya shubhakamana! Wishing you and your family happiness, good health, and prosperity in the Nepali New Year.\n\nReach out to Silver Ray Realty anytime for special community property offers.\n\nWarm regards,\nSilver Ray Realty Pty Ltd\nhttps://silverray.com.au",
-            smsBody: "Namaste [FirstName]! Naya Barsha ko hardik shubhakamana from Silver Ray Realty! Contact us for special community property offers: https://silverray.com.au. Opt out: reply STOP",
-            imageUrl: "",
-            imageLinkUrl: "https://silverray.com.au",
-            imageAlt: "Naya Barsha Wishes"
-        ),
-        CampaignTemplate(
-            id: "property_offer",
-            name: "Property Offer",
-            category: "Listing",
-            subject: "Featured Property Listing Just For You | Silver Ray Realty",
-            emailBody: "Hi [FirstName],\n\nWe have a newly listed property that matches what our buyers have been searching for.\n\nCheck the link below to explore property photos, pricing, and open home times.\n\nBest regards,\nSilver Ray Realty Pty Ltd\nhttps://silverray.com.au",
-            smsBody: "Hi [FirstName], a featured property just hit the market with Silver Ray Realty! Check details or book an inspection at https://silverray.com.au. Opt out: reply STOP",
-            imageUrl: "",
-            imageLinkUrl: "https://silverray.com.au",
-            imageAlt: "Featured Property Listing"
-        ),
-        CampaignTemplate(
-            id: "sales_update",
-            name: "Sales Update",
-            category: "Market Update",
-            subject: "Latest Real Estate Market & Sales Update | Silver Ray Realty",
-            emailBody: "Hi [FirstName],\n\nHere is your latest Brisbane & Queensland property market update from Silver Ray Realty.\n\nBuyer demand remains strong across our local suburbs. Contact us anytime for an updated valuation on your property.\n\nBest regards,\nSilver Ray Realty Pty Ltd\nhttps://silverray.com.au",
-            smsBody: "Hi [FirstName], local buyer demand is strong! Request an updated property appraisal from Silver Ray Realty at https://silverray.com.au. Opt out: reply STOP",
-            imageUrl: "",
-            imageLinkUrl: "https://silverray.com.au",
-            imageAlt: "Sales & Market Update"
+            imageAlt: "Silver Ray Realty Festive Greetings"
         )
+    ]
+
+    static let smsTemplates: [SMSTemplateModel] = [
+        SMSTemplateModel(id: "sms_buy_offer", name: "Buyers Discount & Pre-Market Offer", category: "Buy Offer", messageBody: "Hi {{firstName}}, Silver Ray Realty has exclusive off-market QLD homes with reduced buyer settlement incentives this month. Call {{salespersonName}} today. Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_sell_offer", name: "Sell With Zero Marketing Package", category: "Sell Offer", messageBody: "Hi {{firstName}}, thinking of selling in Geebung or Brisbane North? List this month with $0 upfront photography & marketing bonus via Silver Ray Realty! Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_rent_offer", name: "Rental Appraisal & Management Offer", category: "Rent Offer", messageBody: "Hi {{firstName}}, landlords: enjoy 2 months fee-free rental management + free rental yield appraisal with Silver Ray Realty. Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_birthday", name: "Birthday Wishes SMS", category: "Birthday", messageBody: "Happy Birthday {{firstName}}! Wishing you health, joy and success from {{salespersonName}} & Silver Ray Realty Australia. Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_dashain", name: "Dashain Festival Greetings", category: "Festival", messageBody: "Happy Vijaya Dashami {{firstName}}! May Goddess Durga bless you & your family with peace & prosperity — Silver Ray Realty. Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_tihar", name: "Tihar / Deepawali Wishes", category: "Festival", messageBody: "Happy Tihar & Deepawali {{firstName}}! Wishing your home light, happiness and prosperity from Silver Ray Realty. Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_christmas", name: "Christmas Greetings", category: "Festival", messageBody: "Merry Christmas {{firstName}}! Wishing you & your family a joyful festive season from Silver Ray Realty QLD. Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_intl_ny", name: "International New Year", category: "New Year", messageBody: "Happy New Year {{firstName}}! Wishing you fresh opportunities & dream homes in the year ahead — Silver Ray Realty. Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_nepali_ny", name: "Nepali New Year (Nawa Barsha)", category: "New Year", messageBody: "Nawa Barsha ko Subhakamana {{firstName}}! Wishing you joy & prosperity this Nepali New Year from Silver Ray Realty. Reply STOP to opt out.")
     ]
 }

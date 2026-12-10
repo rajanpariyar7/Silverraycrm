@@ -1,38 +1,23 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct ClientsView: View {
     @EnvironmentObject private var vm: CRMViewModel
     @State private var searchText = ""
-    @State private var statusFilter = "All"
-    @State private var salespersonFilter = "All Sales Persons"
-    @State private var showAddClient = false
-    @State private var clientToEdit: ClientRecord? = nil
-    @State private var showCsvImporter = false
-    @State private var exportFileUrl: URL? = nil
-    @State private var showShareExport = false
-    @State private var importAlertMessage: String? = nil
+    @State private var selectedCategory = "All"
+    @State private var showingAddSheet = false
+    @State private var activeDetailClient: ClientRecord? = nil
 
-    private var salespersonOptions: [String] {
-        let creators = Set(vm.visibleClients.map { $0.createdBy.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
-        return ["All Sales Persons"] + creators.sorted()
-    }
+    private let categories = ["All", "Buyer", "Seller", "Investor", "Landlord", "Developer"]
 
-    private var filtered: [ClientRecord] {
+    var filtered: [ClientRecord] {
         vm.visibleClients.filter { client in
-            let matchesStatus = statusFilter == "All" || client.status.caseInsensitiveCompare(statusFilter) == .orderedSame
-            let matchesSalesperson = !(vm.currentUser?.isSuperAdmin == true) ||
-                salespersonFilter == "All Sales Persons" ||
-                client.createdBy.caseInsensitiveCompare(salespersonFilter) == .orderedSame
-            let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let matchesSearch = q.isEmpty ||
-                client.fullName.lowercased().contains(q) ||
-                client.suburb.lowercased().contains(q) ||
-                client.email.lowercased().contains(q) ||
-                client.mobile.lowercased().contains(q) ||
-                client.company.lowercased().contains(q) ||
-                client.notes.lowercased().contains(q)
-            return matchesStatus && matchesSalesperson && matchesSearch
+            let catOk = selectedCategory == "All" || client.classification.caseInsensitiveCompare(selectedCategory) == .orderedSame
+            let searchOk = searchText.isEmpty ||
+                client.fullName.localizedCaseInsensitiveContains(searchText) ||
+                client.suburb.localizedCaseInsensitiveContains(searchText) ||
+                client.email.localizedCaseInsensitiveContains(searchText) ||
+                client.mobile.localizedCaseInsensitiveContains(searchText)
+            return catOk && searchOk
         }
     }
 
@@ -41,404 +26,245 @@ struct ClientsView: View {
             VStack(spacing: 0) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(["All", "Active", "Contacted", "Closed"], id: \.self) { status in
+                        ForEach(categories, id: \.self) { cat in
                             Button {
-                                statusFilter = status
+                                selectedCategory = cat
                             } label: {
-                                Text(status)
-                                    .font(.caption.bold())
+                                Text(cat)
+                                    .font(.caption.weight(.semibold))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 6)
-                                    .background(statusFilter == status ? Color.accentColor : Color.white)
-                                    .foregroundStyle(statusFilter == status ? Color.white : Color.primary)
-                                    .clipShape(Capsule())
-                            }
-                        }
-
-                        if vm.currentUser?.isSuperAdmin == true && salespersonOptions.count > 1 {
-                            Menu {
-                                ForEach(salespersonOptions, id: \.self) { sp in
-                                    Button(sp) { salespersonFilter = sp }
-                                }
-                            } label: {
-                                Label(salespersonFilter == "All Sales Persons" ? "Filter Staff" : salespersonFilter, systemImage: "line.3.horizontal.decrease.circle")
-                                    .font(.caption.bold())
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(Color.white)
-                                    .clipShape(Capsule())
+                                    .background(selectedCategory == cat ? SilverRayTheme.aquaMint : Color.white)
+                                    .foregroundStyle(selectedCategory == cat ? SilverRayTheme.inkBlack : SilverRayTheme.textMuted)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .stroke(SilverRayTheme.borderMint, lineWidth: 1)
+                                    )
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
                             }
                         }
                     }
                     .padding(.horizontal)
                     .padding(.vertical, 8)
                 }
+                .background(SilverRayTheme.surfaceMint)
 
-                if filtered.isEmpty {
-                    ContentUnavailableViewCompat(
-                        title: vm.visibleClients.isEmpty ? "No Synced Contacts Yet" : "No Matching Contacts",
-                        subtitle: vm.visibleClients.isEmpty
-                            ? "Pull down to sync with Google Sheet or tap ••• to Import CSV."
-                            : "Try clearing your search or status filter."
-                    )
-                } else {
-                    List {
-                        ForEach(filtered) { client in
-                            NavigationLink {
-                                ClientDetailView(client: client) {
-                                    clientToEdit = client
-                                }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack {
-                                        Text(client.fullName)
-                                            .font(.headline)
-                                        Spacer()
-                                        Text(client.status)
-                                            .font(.caption2.bold())
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 3)
-                                            .background(statusColor(client.status).opacity(0.14))
-                                            .foregroundStyle(statusColor(client.status))
-                                            .clipShape(Capsule())
-                                    }
-                                    if !client.email.isEmpty || !client.mobile.isEmpty {
-                                        Text([client.mobile, client.email].filter { !$0.isEmpty }.joined(separator: " · "))
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    if !client.properties.isEmpty || !client.address.isEmpty {
-                                        Text([client.properties, client.address].filter { !$0.isEmpty }.joined(separator: " • "))
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                }
-                                .padding(.vertical, 4)
+                List(filtered) { client in
+                    Button {
+                        activeDetailClient = client
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(client.fullName)
+                                    .font(.headline)
+                                    .foregroundStyle(SilverRayTheme.inkBlack)
+                                Spacer()
+                                Text(client.classification)
+                                    .font(.caption2.bold())
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(SilverRayTheme.aquaSoft)
+                                    .foregroundStyle(SilverRayTheme.deepTeal)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
                             }
-                            .swipeActions {
-                                Button(role: .destructive) {
-                                    Task { await vm.deleteClient(client) }
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
-                                }
-                                Button {
-                                    clientToEdit = client
-                                } label: {
-                                    Label("Edit", systemImage: "pencil")
-                                }
-                                .tint(.blue)
-                            }
+                            Text("\(client.interestedProperty) · \(client.budgetRange)")
+                                .font(.caption)
+                                .foregroundStyle(SilverRayTheme.inkBlack.opacity(0.8))
+                            Text("\(client.suburb) \(client.state) \(client.postcode) · \(client.mobile)")
+                                .font(.caption2)
+                                .foregroundStyle(SilverRayTheme.textMuted)
+                            Text("Agent: \(client.assignedSalespersonName)")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(SilverRayTheme.deepTeal)
                         }
-                    }
-                    .refreshable {
-                        await vm.syncAllWithGoogleSheet()
+                        .padding(.vertical, 4)
                     }
                 }
+                .listStyle(.plain)
             }
-            .scrollContentBackground(.hidden)
-            .background(SilverRayTheme.appBackground.ignoresSafeArea())
-            .searchable(text: $searchText, prompt: "Search name, email, mobile, suburb")
+            .searchable(text: $searchText, prompt: "Search name, suburb, email, mobile")
             .navigationTitle("Clients (\(filtered.count))")
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Menu {
-                        Button {
-                            Task { await vm.syncAllWithGoogleSheet() }
-                        } label: {
-                            Label("Sync with Google Sheet", systemImage: "arrow.triangle.2.circlepath")
-                        }
-                        Button {
-                            showCsvImporter = true
-                        } label: {
-                            Label("Import CSV File", systemImage: "square.and.arrow.down")
-                        }
-                        Button {
-                            if let url = vm.exportVisibleClientsCsv() {
-                                exportFileUrl = url
-                                showShareExport = true
-                            }
-                        } label: {
-                            Label("Export Contacts CSV", systemImage: "square.and.arrow.up")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        showAddClient = true
+                        showingAddSheet = true
                     } label: {
                         Image(systemName: "plus.circle.fill")
                     }
                 }
             }
-            .fileImporter(
-                isPresented: $showCsvImporter,
-                allowedContentTypes: [.commaSeparatedText, .plainText],
-                allowsMultipleSelection: false
-            ) { result in
-                if case .success(let urls) = result, let first = urls.first {
-                    let count = vm.importClientsFromCsvFile(url: first)
-                    importAlertMessage = count > 0
-                        ? "Imported \(count) contacts and synced them with your CRM."
-                        : "Could not find valid contact rows in that CSV file."
+            .sheet(isPresented: $showingAddSheet) {
+                ClientFormSheet(initial: nil) { newClient in
+                    vm.upsertClient(newClient, isNew: true)
+                    showingAddSheet = false
                 }
             }
-            .sheet(isPresented: $showAddClient) {
-                ClientFormSheet(existing: nil) { newClient in
-                    Task { await vm.addClient(newClient) }
-                }
+            .sheet(item: $activeDetailClient) { client in
+                ClientDetailSheet(client: client)
+                    .environmentObject(vm)
             }
-            .sheet(item: $clientToEdit) { editing in
-                ClientFormSheet(existing: editing) { updated in
-                    Task { await vm.updateClient(updated) }
-                }
-            }
-            .sheet(isPresented: $showShareExport) {
-                if let url = exportFileUrl {
-                    ActivityShareSheet(items: [url])
-                }
-            }
-            .alert("CSV Import", isPresented: Binding(
-                get: { importAlertMessage != nil },
-                set: { if !$0 { importAlertMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) { importAlertMessage = nil }
-            } message: {
-                Text(importAlertMessage ?? "")
-            }
-        }
-    }
-
-    private func statusColor(_ status: String) -> Color {
-        switch status.lowercased() {
-        case "active": return .green
-        case "contacted": return .blue
-        case "closed": return .gray
-        default: return .teal
         }
     }
 }
 
-struct ClientDetailView: View {
+private struct ClientDetailSheet: View {
     @EnvironmentObject private var vm: CRMViewModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     let client: ClientRecord
-    let onEdit: () -> Void
+    @State private var showEdit = false
 
-    @State private var newHistoryNote = ""
-    @State private var historyType = "Call"
-
-    private var histories: [ContactHistoryRecord] {
-        vm.contactHistories.filter { $0.clientId == client.id }
+    private var liveClient: ClientRecord {
+        vm.visibleClients.first(where: { $0.id == client.id }) ?? client
     }
 
     var body: some View {
-        List {
-            Section("Quick Actions") {
-                HStack(spacing: 12) {
-                    if !client.mobile.isEmpty {
+        NavigationStack {
+            List {
+                Section("Client Profile") {
+                    LabeledContent("Name", value: liveClient.fullName)
+                    LabeledContent("Classification", value: liveClient.classification)
+                    LabeledContent("Suburb", value: "\(liveClient.suburb) \(liveClient.state) \(liveClient.postcode)")
+                    LabeledContent("Property", value: liveClient.interestedProperty)
+                    LabeledContent("Budget", value: liveClient.budgetRange)
+                    LabeledContent("Date of Birth", value: liveClient.dateOfBirth)
+                    LabeledContent("Agent", value: liveClient.assignedSalespersonName)
+                    if !liveClient.notes.isEmpty {
+                        Text(liveClient.notes)
+                            .font(.caption)
+                            .foregroundStyle(SilverRayTheme.textMuted)
+                    }
+                }
+
+                Section("Quick Actions") {
+                    if let telUrl = URL(string: "tel:\(liveClient.mobile.replacingOccurrences(of: " ", with: ""))") {
                         Button {
-                            if let url = URL(string: "tel:\(client.mobile.replacingOccurrences(of: " ", with: ""))") {
-                                UIApplication.shared.open(url)
-                            }
+                            openURL(telUrl)
+                            vm.logCommunication(clientId: liveClient.id, clientName: liveClient.fullName, channel: "Phone Call", subject: "Direct Dial", summary: "Called \(liveClient.mobile)")
                         } label: {
-                            Label("Call", systemImage: "phone.fill")
+                            Label("Call \(liveClient.mobile)", systemImage: "phone.fill")
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.green)
-
+                    }
+                    if let mailUrl = URL(string: "mailto:\(liveClient.email)") {
                         Button {
-                            if let url = URL(string: "sms:\(client.mobile.replacingOccurrences(of: " ", with: ""))") {
-                                UIApplication.shared.open(url)
-                            }
+                            openURL(mailUrl)
                         } label: {
-                            Label("SMS", systemImage: "message.fill")
+                            Label("Email \(liveClient.email)", systemImage: "envelope.fill")
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.teal)
                     }
+                }
 
-                    if !client.email.isEmpty {
-                        Button {
-                            if let url = URL(string: "mailto:\(client.email)") {
-                                UIApplication.shared.open(url)
-                            }
-                        } label: {
-                            Label("Email", systemImage: "envelope.fill")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.blue)
-                    }
+                Section("Compliance") {
+                    Toggle("Marketing Consent (Spam Act 2003)", isOn: Binding(
+                        get: { liveClient.marketingConsent },
+                        set: { _ in vm.toggleMarketingConsent(clientId: liveClient.id) }
+                    ))
                 }
             }
-
-            Section("Contact Information") {
-                LabeledContent("Name", value: client.fullName)
-                LabeledContent("Status", value: client.status)
-                if !client.mobile.isEmpty { LabeledContent("Mobile", value: client.mobile) }
-                if !client.email.isEmpty { LabeledContent("Email", value: client.email) }
-                if !client.birthdate.isEmpty { LabeledContent("Birthdate", value: client.birthdate) }
-                if !client.company.isEmpty { LabeledContent("Company", value: client.company) }
-                if !client.address.isEmpty { LabeledContent("Address", value: client.address) }
-                LabeledContent("Added By", value: client.createdBy)
-            }
-
-            if !client.properties.isEmpty || !client.notes.isEmpty {
-                Section("Properties & Notes") {
-                    if !client.properties.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Properties / Interests").font(.caption).foregroundStyle(.secondary)
-                            Text(client.properties)
-                        }
-                    }
-                    if !client.notes.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Notes").font(.caption).foregroundStyle(.secondary)
-                            Text(client.notes)
-                        }
-                    }
+            .navigationTitle(liveClient.fullName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Close") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Edit") { showEdit = true }
                 }
             }
-
-            Section("Log Interaction") {
-                Picker("Type", selection: $historyType) {
-                    ForEach(["Call", "Email", "SMS", "Meeting", "Inspection"], id: \.self) {
-                        Text($0).tag($0)
-                    }
+            .sheet(isPresented: $showEdit) {
+                ClientFormSheet(initial: liveClient) { updated in
+                    vm.upsertClient(updated, isNew: false)
+                    showEdit = false
                 }
-                TextField("Interaction summary...", text: $newHistoryNote)
-                Button("Add Log Entry") {
-                    vm.addHistory(for: client.id, type: historyType, notes: newHistoryNote)
-                    newHistoryNote = ""
-                }
-                .disabled(newHistoryNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                ForEach(histories) { h in
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack {
-                            Text(h.type).font(.caption.bold()).foregroundStyle(.blue)
-                            Spacer()
-                            Text(h.contactDate, style: .date).font(.caption2).foregroundStyle(.secondary)
-                        }
-                        Text(h.notes).font(.subheadline)
-                    }
-                }
-            }
-        }
-        .navigationTitle(client.fullName)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Edit", action: onEdit)
             }
         }
     }
 }
 
-struct ClientFormSheet: View {
+private struct ClientFormSheet: View {
+    @EnvironmentObject private var vm: CRMViewModel
     @Environment(\.dismiss) private var dismiss
-    let existing: ClientRecord?
+    let initial: ClientRecord?
     let onSave: (ClientRecord) -> Void
 
-    @State private var firstName = ""
-    @State private var lastName = ""
-    @State private var email = ""
-    @State private var mobile = ""
-    @State private var birthdate = ""
-    @State private var company = ""
-    @State private var address = ""
-    @State private var properties = ""
-    @State private var notes = ""
-    @State private var status = "Active"
+    @State private var firstName: String
+    @State private var lastName: String
+    @State private var email: String
+    @State private var mobile: String
+    @State private var suburb: String
+    @State private var classification: String
+    @State private var property: String
+    @State private var budget: String
+    @State private var dob: String
+    @State private var notes: String
+
+    init(initial: ClientRecord?, onSave: @escaping (ClientRecord) -> Void) {
+        self.initial = initial
+        self.onSave = onSave
+        _firstName = State(initialValue: initial?.firstName ?? "")
+        _lastName = State(initialValue: initial?.lastName ?? "")
+        _email = State(initialValue: initial?.email ?? "")
+        _mobile = State(initialValue: initial?.mobile ?? "+61 4")
+        _suburb = State(initialValue: initial?.suburb ?? "Geebung")
+        _classification = State(initialValue: initial?.classification ?? "Buyer")
+        _property = State(initialValue: initial?.interestedProperty ?? "")
+        _budget = State(initialValue: initial?.budgetRange ?? "$850,000 - $1,050,000")
+        _dob = State(initialValue: initial?.dateOfBirth ?? "1990-01-01")
+        _notes = State(initialValue: initial?.notes ?? "")
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Identity") {
-                    TextField("First Name *", text: $firstName)
+                    TextField("First Name", text: $firstName)
                     TextField("Last Name", text: $lastName)
                     TextField("Email", text: $email)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                     TextField("Mobile", text: $mobile)
                         .keyboardType(.phonePad)
-                    TextField("Birthdate (MM-DD or YYYY-MM-DD)", text: $birthdate)
+                    TextField("Date of Birth (YYYY-MM-DD)", text: $dob)
                 }
-
-                Section("Property & CRM Details") {
-                    TextField("Company / Organization", text: $company)
-                    TextField("Street / Suburb / Postcode", text: $address)
-                    TextField("Interested Properties", text: $properties)
-                    Picker("Status", selection: $status) {
-                        ForEach(["Active", "Contacted", "Closed"], id: \.self) {
-                            Text($0).tag($0)
-                        }
-                    }
+                Section("Property Details") {
+                    TextField("Classification (Buyer / Seller / Investor / Landlord)", text: $classification)
+                    TextField("Suburb", text: $suburb)
+                    TextField("Interested Property", text: $property)
+                    TextField("Budget Range", text: $budget)
                     TextField("Notes", text: $notes, axis: .vertical)
-                        .lineLimit(3...6)
                 }
             }
-            .navigationTitle(existing == nil ? "Add Contact" : "Edit Contact")
+            .navigationTitle(initial == nil ? "Register Client" : "Edit Client")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button("Cancel") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Save") {
-                        let full = "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces)
                         let record = ClientRecord(
-                            id: existing?.id ?? UUID().uuidString,
-                            sheetId: existing?.sheetId ?? 0,
-                            firstName: firstName.trimmingCharacters(in: .whitespaces),
-                            lastName: lastName.trimmingCharacters(in: .whitespaces),
-                            name: full,
-                            email: email.trimmingCharacters(in: .whitespaces),
-                            mobile: mobile.trimmingCharacters(in: .whitespaces),
-                            birthdate: birthdate.trimmingCharacters(in: .whitespaces),
-                            company: company.trimmingCharacters(in: .whitespaces),
-                            address: address.trimmingCharacters(in: .whitespaces),
-                            suburb: existing?.suburb ?? "",
-                            state: existing?.state ?? "QLD",
-                            postcode: existing?.postcode ?? "",
-                            notes: notes.trimmingCharacters(in: .whitespaces),
-                            properties: properties.trimmingCharacters(in: .whitespaces),
-                            status: status,
-                            classification: existing?.classification ?? "Client",
-                            interestedProperty: properties.trimmingCharacters(in: .whitespaces),
-                            budgetRange: existing?.budgetRange ?? "",
-                            createdBy: existing?.createdBy ?? "",
-                            assignedSalespersonId: existing?.assignedSalespersonId ?? "",
-                            assignedSalespersonName: existing?.assignedSalespersonName ?? "",
-                            marketingConsent: existing?.marketingConsent ?? true,
-                            updatedAt: Date()
+                            id: initial?.id ?? "",
+                            firstName: firstName.isEmpty ? "Client" : firstName,
+                            lastName: lastName,
+                            email: email,
+                            mobile: mobile,
+                            suburb: suburb.isEmpty ? "Geebung" : suburb,
+                            state: initial?.state ?? "QLD",
+                            postcode: initial?.postcode ?? "4034",
+                            classification: classification.isEmpty ? "Buyer" : classification,
+                            interestedProperty: property.isEmpty ? "North Brisbane QLD" : property,
+                            budgetRange: budget,
+                            assignedSalespersonId: initial?.assignedSalespersonId ?? vm.currentUser.id,
+                            assignedSalespersonName: initial?.assignedSalespersonName ?? vm.currentUser.name,
+                            marketingConsent: initial?.marketingConsent ?? true,
+                            dateOfBirth: dob.isEmpty ? "1990-01-01" : dob,
+                            notes: notes
                         )
                         onSave(record)
-                        dismiss()
                     }
-                    .disabled(firstName.trimmingCharacters(in: .whitespaces).isEmpty && email.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-            .onAppear {
-                if let c = existing {
-                    firstName = c.firstName.isEmpty ? c.name : c.firstName
-                    lastName = c.lastName
-                    email = c.email
-                    mobile = c.mobile
-                    birthdate = c.birthdate
-                    company = c.company
-                    address = c.address
-                    properties = c.properties
-                    notes = c.notes
-                    status = c.status
+                    .fontWeight(.semibold)
                 }
             }
         }
     }
-}
-
-struct ActivityShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }

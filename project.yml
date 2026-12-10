@@ -1,8 +1,9 @@
 name: SilverRayCRM
 options:
-  bundleIdPrefix: com.silverray.crm
+  bundleIdPrefix: au.com.silverray
   deploymentTarget:
     iOS: "16.0"
+  xcodeVersion: "15.4"
 
 packages:
   Firebase:
@@ -22,7 +23,7 @@ targets:
       - path: Resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.silverray.crm
+        PRODUCT_BUNDLE_IDENTIFIER: au.com.silverray.crm
         INFOPLIST_FILE: Sources/Info.plist
         CODE_SIGN_ENTITLEMENTS: Resources/SilverRayCRM.entitlements
         MARKETING_VERSION: "1.0.0"
