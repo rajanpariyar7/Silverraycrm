@@ -14,7 +14,7 @@ enum CRMServiceError: LocalizedError {
     }
 }
 
-final class CRMRepository {
+final class CRMRepository: @unchecked Sendable {
     private static let apiBaseUrlKey = "silverray_crm_api_base_url"
     static let defaultApiBaseUrl = "https://silverray.com.au/crm"
     static let defaultDatabaseId = "silverraycrm"
