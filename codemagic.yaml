@@ -1,0 +1,126 @@
+workflows:
+  # Unsigned build validation workflow (verifies compilation on PRs without signing keys)
+  silverray-ios-ci:
+    name: Silver Ray CRM iOS CI Archive Check
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      vars:
+        XCODE_PROJECT: "SilverRayCRM.xcodeproj"
+        XCODE_SCHEME: "SilverRayCRM"
+        BUNDLE_ID: "com.silverray.crm"
+        APP_STORE_APPLE_ID: "6838765459"
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      xcode: latest
+    scripts:
+      - name: Install XcodeGen and Generate Xcode Project
+        script: |
+          if [ -d "ios-native-app" ]; then
+            cd ios-native-app
+          elif [ ! -f "project.yml" ]; then
+            echo "ERROR: Neither ios-native-app/ nor project.yml found in $(pwd)"
+            ls -la
+            exit 1
+          fi
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+      - name: Resolve Swift Package Dependencies
+        script: |
+          if [ -d "ios-native-app" ]; then cd ios-native-app; fi
+          xcodebuild -resolvePackageDependencies \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME"
+      - name: Build & Archive (Unsigned CI Verification)
+        script: |
+          if [ -d "ios-native-app" ]; then cd ios-native-app; fi
+          xcodebuild archive \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$CM_BUILD_DIR/SilverRayCRM.xcarchive" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+    artifacts:
+      - $CM_BUILD_DIR/*.xcarchive
+
+  # Signed Release workflow -> App Store Connect & TestFlight
+  silverray-ios-appstore:
+    name: Silver Ray CRM iOS -> App Store Connect & TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: SilverRayAppStoreKey
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.silverray.crm
+      vars:
+        XCODE_PROJECT: "SilverRayCRM.xcodeproj"
+        XCODE_SCHEME: "SilverRayCRM"
+        BUNDLE_ID: "com.silverray.crm"
+        APP_STORE_APPLE_ID: "6838765459"
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      xcode: latest
+    scripts:
+      - name: Verify Firebase iOS GoogleService-Info.plist
+        script: |
+          if [ -d "ios-native-app" ]; then cd ios-native-app; fi
+          if [ -n "${GOOGLE_SERVICE_INFO_PLIST:-}" ]; then
+            echo "$GOOGLE_SERVICE_INFO_PLIST" | base64 --decode > Resources/GoogleService-Info.plist
+          fi
+          if [ ! -f "Resources/GoogleService-Info.plist" ] || ! grep -q "GOOGLE_APP_ID" Resources/GoogleService-Info.plist; then
+            echo "WARNING: Replace Resources/GoogleService-Info.plist (or set GOOGLE_SERVICE_INFO_PLIST base64 env var in Codemagic) with the iOS plist downloaded from Firebase Console (silverrayrealtyweb -> iOS App -> com.silverray.crm) before TestFlight release."
+          fi
+      - name: Install XcodeGen and Generate Xcode Project
+        script: |
+          if [ -d "ios-native-app" ]; then
+            cd ios-native-app
+          elif [ ! -f "project.yml" ]; then
+            echo "ERROR: Neither ios-native-app/ nor project.yml found in $(pwd)"
+            ls -la
+            exit 1
+          fi
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+      - name: Resolve Swift Package Dependencies
+        script: |
+          if [ -d "ios-native-app" ]; then cd ios-native-app; fi
+          xcodebuild -resolvePackageDependencies \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME"
+      - name: Set Up Code Signing Settings on Xcode Project
+        script: |
+          if [ -d "ios-native-app" ]; then cd ios-native-app; fi
+          xcode-project use-profiles
+      - name: Increment Build Number
+        script: |
+          if [ -d "ios-native-app" ]; then cd ios-native-app; fi
+          LATEST_BUILD=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
+          if ! [[ "$LATEST_BUILD" =~ ^[0-9]+$ ]]; then
+            LATEST_BUILD=0
+          fi
+          agvtool new-version -all $(($LATEST_BUILD + 1))
+      - name: Build IPA for App Store Connect
+        script: |
+          if [ -d "ios-native-app" ]; then cd ios-native-app; fi
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - ios-native-app/build/ios/ipa/*.ipa
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        submit_to_app_store: false
