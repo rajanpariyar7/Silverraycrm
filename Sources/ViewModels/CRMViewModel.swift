@@ -191,7 +191,7 @@ final class CRMViewModel: ObservableObject {
         }
     }
 
-    func saveEmailTemplate(_ template: EmailTemplate, onSaved: @escaping () -> Unit = {}) {
+    func saveEmailTemplate(_ template: EmailTemplate, onSaved: @escaping () -> Void = {}) {
         guard let user = currentUser else { return }
         guard user.role.isAdminOrHigher else {
             errorMessage = "Only Admin or Super Admin can save email templates."
@@ -213,7 +213,7 @@ final class CRMViewModel: ObservableObject {
         }
     }
 
-    func deleteEmailTemplate(_ templateId: String, onDeleted: @escaping () -> Unit = {}) {
+    func deleteEmailTemplate(_ templateId: String, onDeleted: @escaping () -> Void = {}) {
         guard let user = currentUser else { return }
         guard user.role.isAdminOrHigher else {
             errorMessage = "Only Admin or Super Admin can delete email templates."
