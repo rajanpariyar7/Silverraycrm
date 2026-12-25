@@ -35,11 +35,13 @@ targets:
     deploymentTarget: "16.0"
     sources:
       - path: Sources
-    resources:
       - path: Resources/Assets.xcassets
+        buildPhase: resources
       - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: Resources/GoogleService-Info.plist
         optional: true
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.silverray.crm
