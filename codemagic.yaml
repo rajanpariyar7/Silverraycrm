@@ -66,13 +66,14 @@ workflows:
     name: Silver Ray Realty iOS -> App Store Connect
     max_build_duration: 60
     instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: "Silver Ray Realty"
     environment:
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.silverray.crm
       groups:
         - firebase_ios
-        - appstore_credentials
       vars:
         BUNDLE_ID: "com.silverray.crm"
         APP_STORE_APPLE_ID: "6838765459"
@@ -108,8 +109,8 @@ workflows:
           )
 
           if not stripped:
-              print("ERROR: APP_STORE_CONNECT_PRIVATE_KEY is empty or missing in Codemagic group 'appstore_credentials'.", file=sys.stderr)
-              sys.exit(1)
+              print("Note: APP_STORE_CONNECT_PRIVATE_KEY is not exposed to script steps; relying on Codemagic 'Silver Ray Realty' integration (Key: 4D66BH4XN6) for signing and publishing.")
+              sys.exit(0)
 
           def is_valid_pem(pem_text: str) -> bool:
               res = subprocess.run(
@@ -165,8 +166,8 @@ workflows:
 
           if not valid_pem:
               print("ERROR: Could not parse APP_STORE_CONNECT_PRIVATE_KEY as a valid Apple .p8 PEM private key.", file=sys.stderr)
-              print("Fix in Codemagic -> Environment variables -> group 'appstore_credentials':", file=sys.stderr)
-              print("  Open AuthKey_S76MM78396.p8 in Notepad/VS Code and paste the FULL contents (including BEGIN/END PRIVATE KEY lines) into APP_STORE_CONNECT_PRIVATE_KEY.", file=sys.stderr)
+              print("Fix in Codemagic -> Team/User Settings -> Integrations -> App Store Connect -> 'Silver Ray Realty' (Key: 4D66BH4XN6):", file=sys.stderr)
+              print("  Re-upload the raw .p8 file for your active App Store Connect API key (not base64-encoded, including BEGIN/END PRIVATE KEY lines).", file=sys.stderr)
               sys.exit(1)
 
           print(f"Key OK (format: {valid_mode})")
@@ -462,8 +463,6 @@ workflows:
       - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
     publishing:
       app_store_connect:
-        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
-        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
-        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
+        auth: integration
         submit_to_testflight: true
         submit_to_app_store: false
