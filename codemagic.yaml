@@ -66,14 +66,13 @@ workflows:
     name: Silver Ray Realty iOS -> App Store Connect
     max_build_duration: 60
     instance_type: mac_mini_m2
-    integrations:
-      app_store_connect: "Silver Ray Realty"
     environment:
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.silverray.crm
       groups:
         - firebase_ios
+        - appstore_credentials
       vars:
         BUNDLE_ID: "com.silverray.crm"
         APP_STORE_APPLE_ID: "6838765459"
@@ -81,6 +80,9 @@ workflows:
         XCODE_SCHEME: "SilverRayRealty"
       xcode: latest
     scripts:
+      - name: Check App Store Connect key
+        script: |
+          printf '%s\n' "$APP_STORE_CONNECT_PRIVATE_KEY" | openssl pkey -noout && echo "Key OK"
       - name: Install XcodeGen & Configure Firebase GoogleService-Info.plist
         script: |
           set -euo pipefail
@@ -364,6 +366,8 @@ workflows:
       - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
     publishing:
       app_store_connect:
-        auth: integration
+        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
+        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
+        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
         submit_to_testflight: true
         submit_to_app_store: false
