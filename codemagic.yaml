@@ -97,6 +97,8 @@ workflows:
           stripped = raw.strip()
           has_escaped_n = ("\\n" in stripped)
           has_cr = ("\r" in raw)
+          looks_like_p8_path = stripped.endswith(".p8") and ("BEGIN" not in stripped)
+          file_exists = os.path.isfile(stripped) if looks_like_p8_path else False
           print(
               "APP_STORE_CONNECT_PRIVATE_KEY diagnostics: "
               f"len={len(stripped)}, "
@@ -105,12 +107,23 @@ workflows:
               f"has_end={'END' in stripped}, "
               f"has_literal_backslash_n={has_escaped_n}, "
               f"has_cr={has_cr}, "
-              f"looks_like_filename={stripped.endswith('.p8') and ' ' not in stripped}"
+              f"looks_like_filename={looks_like_p8_path}, "
+              f"file_exists={file_exists}"
           )
 
           if not stripped:
               print("Note: APP_STORE_CONNECT_PRIVATE_KEY is not exposed to script steps; relying on Codemagic 'Silver Ray Realty' integration (Key: 4D66BH4XN6) for signing and publishing.")
               sys.exit(0)
+
+          if file_exists:
+              print("Detected existing .p8 file path in APP_STORE_CONNECT_PRIVATE_KEY; reading PEM content from disk.")
+              with open(stripped, "r", encoding="utf-8", errors="ignore") as kf:
+                  stripped = kf.read().strip()
+          elif looks_like_p8_path:
+              print("ERROR: APP_STORE_CONNECT_PRIVATE_KEY contains a .p8 file path/filename string that does not exist on the macOS build machine.", file=sys.stderr)
+              print("Fix in Codemagic -> Team/User Settings -> Integrations -> App Store Connect -> 'Silver Ray Realty' (Key: 4D66BH4XN6):", file=sys.stderr)
+              print("  Open your AuthKey_4D66BH4XN6.p8 file in Notepad/VS Code and paste/upload the actual FILE CONTENTS (starting with -----BEGIN PRIVATE KEY-----), NOT the filename or Windows path.", file=sys.stderr)
+              sys.exit(1)
 
           def is_valid_pem(pem_text: str) -> bool:
               res = subprocess.run(
