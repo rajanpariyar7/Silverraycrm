@@ -66,13 +66,14 @@ workflows:
     name: Silver Ray Realty iOS -> App Store Connect
     max_build_duration: 60
     instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: "Silver Ray Realty"
     environment:
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.silverray.crm
       groups:
         - firebase_ios
-        - appstore_credentials
       vars:
         BUNDLE_ID: "com.silverray.crm"
         APP_STORE_APPLE_ID: "6838765459"
@@ -80,105 +81,6 @@ workflows:
         XCODE_SCHEME: "SilverRayRealty"
       xcode: latest
     scripts:
-      - name: Check App Store Connect key
-        script: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import base64, os, re, subprocess, sys
-
-          key_id = os.environ.get("APP_STORE_CONNECT_KEY_IDENTIFIER", "").strip()
-          issuer_id = os.environ.get("APP_STORE_CONNECT_ISSUER_ID", "").strip()
-          raw = os.environ.get("APP_STORE_CONNECT_PRIVATE_KEY", "")
-
-          print(f"APP_STORE_CONNECT_KEY_IDENTIFIER: {'set (len=' + str(len(key_id)) + ')' if key_id else 'MISSING'}")
-          print(f"APP_STORE_CONNECT_ISSUER_ID: {'set (len=' + str(len(issuer_id)) + ')' if issuer_id else 'MISSING'}")
-
-          stripped = raw.strip()
-          has_escaped_n = ("\\n" in stripped)
-          has_cr = ("\r" in raw)
-          print(
-              "APP_STORE_CONNECT_PRIVATE_KEY diagnostics: "
-              f"len={len(stripped)}, "
-              f"lines={len(stripped.splitlines()) if stripped else 0}, "
-              f"has_begin={'BEGIN' in stripped}, "
-              f"has_end={'END' in stripped}, "
-              f"has_literal_backslash_n={has_escaped_n}, "
-              f"has_cr={has_cr}, "
-              f"looks_like_filename={stripped.endswith('.p8') and ' ' not in stripped}"
-          )
-
-          if not stripped:
-              print("ERROR: APP_STORE_CONNECT_PRIVATE_KEY is empty or missing in Codemagic group 'appstore_credentials'.", file=sys.stderr)
-              sys.exit(1)
-
-          def is_valid_pem(pem_text: str) -> bool:
-              res = subprocess.run(
-                  ["openssl", "pkey", "-noout"],
-                  input=pem_text.encode("utf-8"),
-                  stdout=subprocess.DEVNULL,
-                  stderr=subprocess.DEVNULL,
-              )
-              return res.returncode == 0
-
-          def wrap_pem(b64_body: str, label: str = "PRIVATE KEY") -> str:
-              compact = re.sub(r"\s+", "", b64_body)
-              lines = [compact[i:i+64] for i in range(0, len(compact), 64)]
-              return f"-----BEGIN {label}-----\n" + "\n".join(lines) + f"\n-----END {label}-----\n"
-
-          candidates = []
-          # 1. Exact raw normalized line endings
-          s = stripped.strip('"').strip("'").replace("\r\n", "\n").replace("\r", "\n")
-          candidates.append(("raw", s if s.endswith("\n") else s + "\n"))
-
-          # 2. Literal \n escaped single-line paste
-          if "\\n" in s:
-              unesc = s.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n")
-              candidates.append(("unescaped_newlines", unesc if unesc.endswith("\n") else unesc + "\n"))
-
-          # 3. Single-line space-collapsed PEM
-          m = re.search(r"-----BEGIN ([A-Z ]+)-----(.+?)-----END \1-----", s.replace("\\n", " "), flags=re.DOTALL)
-          if m:
-              candidates.append(("rewrapped_pem", wrap_pem(m.group(2), m.group(1))))
-
-          # 4. Base64-encoded full .p8 file or DER PKCS#8 body
-          compact = re.sub(r"\s+", "", s)
-          if compact and not compact.endswith(".p8"):
-              padded = compact + ("=" * ((-len(compact)) % 4))
-              for decoder in (base64.b64decode, base64.urlsafe_b64decode):
-                  try:
-                      decoded = decoder(padded)
-                  except Exception:
-                      continue
-                  if b"BEGIN" in decoded and b"PRIVATE KEY" in decoded:
-                      dtxt = decoded.decode("utf-8", errors="ignore").replace("\r\n", "\n").replace("\r", "\n")
-                      candidates.append(("base64_pem", dtxt if dtxt.endswith("\n") else dtxt + "\n"))
-                  elif len(decoded) >= 64:
-                      candidates.append(("bare_pem_body", wrap_pem(compact, "PRIVATE KEY")))
-
-          valid_mode = None
-          valid_pem = None
-          for mode, cand in candidates:
-              if "BEGIN" in cand and "END" in cand and is_valid_pem(cand):
-                  valid_mode = mode
-                  valid_pem = cand
-                  break
-
-          if not valid_pem:
-              print("ERROR: Could not parse APP_STORE_CONNECT_PRIVATE_KEY as a valid Apple .p8 PEM private key.", file=sys.stderr)
-              print("Fix in Codemagic -> Environment variables -> group 'appstore_credentials':", file=sys.stderr)
-              print("  Open your AuthKey_XXXXXXXXXX.p8 file in Notepad/VS Code and paste the FULL contents (including BEGIN/END PRIVATE KEY lines) into APP_STORE_CONNECT_PRIVATE_KEY.", file=sys.stderr)
-              sys.exit(1)
-
-          print(f"Key OK (format: {valid_mode})")
-          cm_env = os.environ.get("CM_ENV", "")
-          if cm_env and valid_pem != raw:
-              delim = "CM_ASC_KEY_EOF"
-              with open(cm_env, "a", encoding="utf-8") as f:
-                  f.write(f"APP_STORE_CONNECT_PRIVATE_KEY<<{delim}\n")
-                  f.write(valid_pem if valid_pem.endswith("\n") else valid_pem + "\n")
-                  f.write(f"{delim}\n")
-              print("Exported normalized PEM private key to CM_ENV for publishing step.")
-          PY
       - name: Install XcodeGen & Configure Firebase GoogleService-Info.plist
         script: |
           set -euo pipefail
@@ -462,8 +364,6 @@ workflows:
       - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
     publishing:
       app_store_connect:
-        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
-        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
-        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
+        auth: integration
         submit_to_testflight: true
         submit_to_app_store: false
