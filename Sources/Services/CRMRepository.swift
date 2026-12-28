@@ -410,7 +410,7 @@ final class CRMRepository: @unchecked Sendable {
         }
     }
 
-    func loadBrevoSecretsForSuperAdmin() async throws -> StoredBrevoSecrets {
+    func loadBrevoSecretsForSuperAdmin(allowCollectionScan: Bool = true) async throws -> StoredBrevoSecrets {
         var sources: [String] = []
         var brevoApi = ""
         var smtpPass = ""
@@ -440,17 +440,19 @@ final class CRMRepository: @unchecked Sendable {
         let settingsSnap = try? await db.collection("crmSettings").document("default").getDocument()
         ingest("crmSettings/default", settingsSnap?.data())
 
-        if brevoApi.isEmpty || smtpPass.isEmpty {
-            if let allSecrets = try? await db.collection("crmSecrets").getDocuments() {
-                for doc in allSecrets.documents where doc.documentID != "brevo" {
-                    ingest("crmSecrets/\(doc.documentID)", doc.data())
+        if allowCollectionScan {
+            if brevoApi.isEmpty || smtpPass.isEmpty {
+                if let allSecrets = try? await db.collection("crmSecrets").getDocuments() {
+                    for doc in allSecrets.documents where doc.documentID != "brevo" {
+                        ingest("crmSecrets/\(doc.documentID)", doc.data())
+                    }
                 }
             }
-        }
-        if brevoApi.isEmpty && smtpPass.isEmpty {
-            if let allSettings = try? await db.collection("crmSettings").getDocuments() {
-                for doc in allSettings.documents where doc.documentID != "default" {
-                    ingest("crmSettings/\(doc.documentID)", doc.data())
+            if brevoApi.isEmpty && smtpPass.isEmpty {
+                if let allSettings = try? await db.collection("crmSettings").getDocuments() {
+                    for doc in allSettings.documents where doc.documentID != "default" {
+                        ingest("crmSettings/\(doc.documentID)", doc.data())
+                    }
                 }
             }
         }
@@ -564,10 +566,10 @@ final class CRMRepository: @unchecked Sendable {
         return ""
     }
 
-    func loadEmailSettingsForSuperAdmin() async throws -> CrmEmailSettings {
+    func loadEmailSettingsForSuperAdmin(allowCollectionScan: Bool = true) async throws -> CrmEmailSettings {
         let snap = try await db.collection("crmSettings").document("default").getDocument()
         let settingsData = snap.data()
-        let secrets = try await loadBrevoSecretsForSuperAdmin()
+        let secrets = try await loadBrevoSecretsForSuperAdmin(allowCollectionScan: allowCollectionScan)
 
         let settingsBase = trimTrailingSlash(((settingsData?["apiBaseUrl"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
         let fsBase = settingsBase.isEmpty ? trimTrailingSlash(secrets.apiBaseUrl) : settingsBase

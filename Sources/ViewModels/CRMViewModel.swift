@@ -158,30 +158,31 @@ final class CRMViewModel: ObservableObject {
                 hasBrevoApiKey: sessionBrevoApiKey.lowercased().hasPrefix("xkeysib-"),
                 hasSmtpPassword: !sessionSmtpPassword.isEmpty
             )
-            if user.role.isSuperAdmin {
+            let isSuper = user.role.isSuperAdmin
+            if isSuper {
                 smsList = (try? await repository.loadSmsTemplatesForSuperAdmin()) ?? []
                 smsCampaignList = (try? await repository.loadSmsCampaignsForSuperAdmin()) ?? []
                 if let cfg = try? await repository.loadBirthdayEmailConfigForSuperAdmin() {
                     bdayConfig = cfg
                 }
-                if let secrets = try? await repository.loadBrevoSecretsForSuperAdmin() {
-                    if !secrets.brevoApiKey.isEmpty { sessionBrevoApiKey = secrets.brevoApiKey }
-                    if !secrets.smtpPassword.isEmpty { sessionSmtpPassword = secrets.smtpPassword }
-                }
-                if let fsSettings = try? await repository.loadEmailSettingsForSuperAdmin() {
-                    loadedSettings = fsSettings
-                }
-                let hasApiKey = sessionBrevoApiKey.lowercased().hasPrefix("xkeysib-") || loadedSettings.hasBrevoApiKey
-                let hasSmtpPass = !sessionSmtpPassword.isEmpty || loadedSettings.hasSmtpPassword
-                loadedSettings.hasBrevoApiKey = hasApiKey
-                loadedSettings.hasSmtpPassword = hasSmtpPass
-                loadedSettings.smtpConfigured = hasApiKey || hasSmtpPass || loadedSettings.smtpConfigured
-                if loadedSettings.storedKeyMasked.isEmpty {
-                    if !sessionSmtpPassword.isEmpty {
-                        loadedSettings.storedKeyMasked = CRMRepository.maskKey(sessionSmtpPassword)
-                    } else if !sessionBrevoApiKey.isEmpty {
-                        loadedSettings.storedKeyMasked = CRMRepository.maskKey(sessionBrevoApiKey)
-                    }
+            }
+            if let secrets = try? await repository.loadBrevoSecretsForSuperAdmin(allowCollectionScan: isSuper) {
+                if !secrets.brevoApiKey.isEmpty { sessionBrevoApiKey = secrets.brevoApiKey }
+                if !secrets.smtpPassword.isEmpty { sessionSmtpPassword = secrets.smtpPassword }
+            }
+            if let fsSettings = try? await repository.loadEmailSettingsForSuperAdmin(allowCollectionScan: isSuper) {
+                loadedSettings = fsSettings
+            }
+            let hasApiKey = sessionBrevoApiKey.lowercased().hasPrefix("xkeysib-") || loadedSettings.hasBrevoApiKey
+            let hasSmtpPass = !sessionSmtpPassword.isEmpty || loadedSettings.hasSmtpPassword
+            loadedSettings.hasBrevoApiKey = hasApiKey
+            loadedSettings.hasSmtpPassword = hasSmtpPass
+            loadedSettings.smtpConfigured = hasApiKey || hasSmtpPass || loadedSettings.smtpConfigured
+            if loadedSettings.storedKeyMasked.isEmpty {
+                if !sessionSmtpPassword.isEmpty {
+                    loadedSettings.storedKeyMasked = CRMRepository.maskKey(sessionSmtpPassword)
+                } else if !sessionBrevoApiKey.isEmpty {
+                    loadedSettings.storedKeyMasked = CRMRepository.maskKey(sessionBrevoApiKey)
                 }
             }
 
@@ -296,12 +297,13 @@ final class CRMViewModel: ObservableObject {
             do {
                 let token = try await fbUser.getIDToken()
                 var activeSettings = emailSettings
-                if currentUser?.role.isSuperAdmin == true && (sessionBrevoApiKey.isEmpty || sessionSmtpPassword.isEmpty) {
-                    if let secrets = try? await repository.loadBrevoSecretsForSuperAdmin() {
+                if sessionBrevoApiKey.isEmpty || sessionSmtpPassword.isEmpty {
+                    let isSuper = currentUser?.role.isSuperAdmin ?? false
+                    if let secrets = try? await repository.loadBrevoSecretsForSuperAdmin(allowCollectionScan: isSuper) {
                         if !secrets.brevoApiKey.isEmpty { sessionBrevoApiKey = secrets.brevoApiKey }
                         if !secrets.smtpPassword.isEmpty { sessionSmtpPassword = secrets.smtpPassword }
                     }
-                    if let refreshed = try? await repository.loadEmailSettingsForSuperAdmin() {
+                    if let refreshed = try? await repository.loadEmailSettingsForSuperAdmin(allowCollectionScan: isSuper) {
                         activeSettings = refreshed
                         emailSettings = refreshed
                     }
