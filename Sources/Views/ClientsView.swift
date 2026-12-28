@@ -75,7 +75,8 @@ struct ClientsView: View {
                 HStack {
                     Image(systemName: "magnifyingglass")
                         .foregroundColor(BrandTheme.tealDeep)
-                    TextField("Search name, email, phone, suburb...", text: $searchText)
+                    TextField("", text: $searchText, prompt: Text("Search name, email, phone, suburb...").foregroundColor(BrandTheme.slateMuted))
+                        .foregroundColor(BrandTheme.slateInk)
                         .textInputAutocapitalization(.never)
                     if !searchText.isEmpty {
                         Button {

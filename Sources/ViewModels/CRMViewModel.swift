@@ -8,10 +8,17 @@ import UIKit
 final class CRMViewModel: ObservableObject {
     @Published var currentUser: CrmUser? = nil
     @Published var clients: [CrmClient] = []
+    @Published var leads: [CrmLead] = []
+    @Published var tasks: [CrmTask] = []
+    @Published var emailLogs: [CrmEmailLog] = []
+    @Published var staffMembers: [CrmUser] = []
+    @Published var smsCampaigns: [SmsCampaign] = []
+    @Published var birthdayEmailConfig: BirthdayEmailConfig = BirthdayEmailConfig()
     @Published var emailTemplates: [EmailTemplate] = []
     @Published var smsTemplates: [SmsTemplate] = []
     @Published var emailSettings: CrmEmailSettings = CrmEmailSettings()
     @Published var isLoading: Bool = false
+    @Published var isCheckingCloudSmtp: Bool = false
     @Published var isUploadingImage: Bool = false
     @Published var errorMessage: String? = nil
     @Published var statusBanner: String? = nil
@@ -133,7 +140,18 @@ final class CRMViewModel: ObservableObject {
             async let loadedTemplates = repository.loadEmailTemplates()
             let (clientsList, templatesList) = try await (loadedClients, loadedTemplates)
 
+            let leadsList = (try? await repository.loadScopedLeads(user: user)) ?? []
+            let tasksList = (try? await repository.loadScopedTasks(user: user)) ?? []
+            let logsList = user.role.isAdminOrHigher
+                ? ((try? await repository.loadEmailSendLogs(user: user)) ?? [])
+                : []
+            let staffList = user.role.isAdminOrHigher
+                ? ((try? await repository.loadUsersForAdmin()) ?? [])
+                : []
+
             var smsList: [SmsTemplate] = []
+            var smsCampaignList: [SmsCampaign] = []
+            var bdayConfig = BirthdayEmailConfig()
             var loadedSettings = CrmEmailSettings(
                 smtpConfigured: !sessionBrevoApiKey.isEmpty || !sessionSmtpPassword.isEmpty,
                 apiBaseUrl: repository.getSavedApiBaseUrl(),
@@ -142,6 +160,10 @@ final class CRMViewModel: ObservableObject {
             )
             if user.role.isSuperAdmin {
                 smsList = (try? await repository.loadSmsTemplatesForSuperAdmin()) ?? []
+                smsCampaignList = (try? await repository.loadSmsCampaignsForSuperAdmin()) ?? []
+                if let cfg = try? await repository.loadBirthdayEmailConfigForSuperAdmin() {
+                    bdayConfig = cfg
+                }
                 if let secrets = try? await repository.loadBrevoSecretsForSuperAdmin() {
                     if !secrets.brevoApiKey.isEmpty { sessionBrevoApiKey = secrets.brevoApiKey }
                     if !secrets.smtpPassword.isEmpty { sessionSmtpPassword = secrets.smtpPassword }
@@ -154,16 +176,29 @@ final class CRMViewModel: ObservableObject {
                 loadedSettings.hasBrevoApiKey = hasApiKey
                 loadedSettings.hasSmtpPassword = hasSmtpPass
                 loadedSettings.smtpConfigured = hasApiKey || hasSmtpPass || loadedSettings.smtpConfigured
+                if loadedSettings.storedKeyMasked.isEmpty {
+                    if !sessionSmtpPassword.isEmpty {
+                        loadedSettings.storedKeyMasked = CRMRepository.maskKey(sessionSmtpPassword)
+                    } else if !sessionBrevoApiKey.isEmpty {
+                        loadedSettings.storedKeyMasked = CRMRepository.maskKey(sessionBrevoApiKey)
+                    }
+                }
             }
 
             clients = clientsList
+            leads = leadsList
+            tasks = tasksList
+            emailLogs = logsList
+            staffMembers = staffList
             emailTemplates = templatesList
             smsTemplates = smsList
+            smsCampaigns = smsCampaignList
+            birthdayEmailConfig = bdayConfig
             emailSettings = loadedSettings
             isLoading = false
         } catch {
             isLoading = false
-            errorMessage = "Firestore sync error: \(error.localizedDescription)"
+            errorMessage = "Cloud sync error: \(error.localizedDescription)"
         }
     }
 
@@ -260,6 +295,17 @@ final class CRMViewModel: ObservableObject {
             statusBanner = nil
             do {
                 let token = try await fbUser.getIDToken()
+                var activeSettings = emailSettings
+                if currentUser?.role.isSuperAdmin == true && (sessionBrevoApiKey.isEmpty || sessionSmtpPassword.isEmpty) {
+                    if let secrets = try? await repository.loadBrevoSecretsForSuperAdmin() {
+                        if !secrets.brevoApiKey.isEmpty { sessionBrevoApiKey = secrets.brevoApiKey }
+                        if !secrets.smtpPassword.isEmpty { sessionSmtpPassword = secrets.smtpPassword }
+                    }
+                    if let refreshed = try? await repository.loadEmailSettingsForSuperAdmin() {
+                        activeSettings = refreshed
+                        emailSettings = refreshed
+                    }
+                }
                 let msg = try await repository.sendEmailViaServer(
                     idToken: token,
                     recipients: recipients,
@@ -267,9 +313,9 @@ final class CRMViewModel: ObservableObject {
                     htmlBody: htmlBody,
                     isMarketing: isMarketing,
                     provider: provider,
-                    settings: emailSettings,
+                    settings: activeSettings,
                     sessionSecret: sessionBrevoApiKey,
-                    hasSmtpPasswordFallback: !sessionSmtpPassword.isEmpty
+                    sessionSmtpPassword: sessionSmtpPassword
                 )
                 isLoading = false
                 statusBanner = msg
@@ -335,25 +381,71 @@ final class CRMViewModel: ObservableObject {
         } else if !cleanSecret.isEmpty {
             sessionSmtpPassword = cleanSecret
         }
-        let effectiveSecret = !cleanSecret.isEmpty ? cleanSecret : (!sessionSmtpPassword.isEmpty ? sessionSmtpPassword : sessionBrevoApiKey)
         Task {
             isLoading = true
             errorMessage = nil
             statusBanner = nil
             do {
+                if cleanSecret.isEmpty && (sessionBrevoApiKey.isEmpty || sessionSmtpPassword.isEmpty) {
+                    if let secrets = try? await repository.loadBrevoSecretsForSuperAdmin() {
+                        if !secrets.brevoApiKey.isEmpty { sessionBrevoApiKey = secrets.brevoApiKey }
+                        if !secrets.smtpPassword.isEmpty { sessionSmtpPassword = secrets.smtpPassword }
+                    }
+                }
+                let refreshedSecret = !cleanSecret.isEmpty ? cleanSecret : (!sessionSmtpPassword.isEmpty ? sessionSmtpPassword : sessionBrevoApiKey)
                 let token = try await fbUser.getIDToken()
                 let msg = try await repository.testSmtpConnection(
                     idToken: token,
                     settings: settings,
-                    smtpPassword: effectiveSecret,
+                    smtpPassword: refreshedSecret,
                     testRecipient: testRecipient,
-                    storedBrevoApiKey: sessionBrevoApiKey
+                    storedBrevoApiKey: sessionBrevoApiKey,
+                    storedSmtpPassword: sessionSmtpPassword
                 )
                 isLoading = false
                 statusBanner = msg
             } catch {
                 isLoading = false
                 errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func checkBrevoInCloud() {
+        guard let user = currentUser, user.role.isSuperAdmin else { return }
+        Task {
+            isCheckingCloudSmtp = true
+            errorMessage = nil
+            statusBanner = nil
+            do {
+                let secrets = try await repository.loadBrevoSecretsForSuperAdmin()
+                if !secrets.brevoApiKey.isEmpty { sessionBrevoApiKey = secrets.brevoApiKey }
+                if !secrets.smtpPassword.isEmpty { sessionSmtpPassword = secrets.smtpPassword }
+                let refreshed = try await repository.loadEmailSettingsForSuperAdmin()
+                emailSettings = refreshed
+                isCheckingCloudSmtp = false
+                if refreshed.smtpConfigured {
+                    let keyInfo = refreshed.storedKeyMasked.isEmpty ? "Configured" : refreshed.storedKeyMasked
+                    let src = refreshed.storedKeySource.isEmpty ? "crmSettings/default" : refreshed.storedKeySource
+                    statusBanner = "Cloud Sync Ready: \(keyInfo) found in \(src)."
+                } else {
+                    errorMessage = "No Brevo SMTP/API key found in silverraycrm (crmSettings/default or crmSecrets/brevo)."
+                }
+            } catch {
+                isCheckingCloudSmtp = false
+                errorMessage = "Cloud check failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func toggleTaskCompletion(_ task: CrmTask) {
+        guard let user = currentUser else { return }
+        Task {
+            do {
+                try await repository.toggleTaskCompletion(task)
+                tasks = (try? await repository.loadScopedTasks(user: user)) ?? tasks
+            } catch {
+                errorMessage = "Could not update task: \(error.localizedDescription)"
             }
         }
     }
@@ -370,6 +462,12 @@ final class CRMViewModel: ObservableObject {
         GIDSignIn.sharedInstance.signOut()
         currentUser = nil
         clients = []
+        leads = []
+        tasks = []
+        emailLogs = []
+        staffMembers = []
+        smsCampaigns = []
+        birthdayEmailConfig = BirthdayEmailConfig()
         emailTemplates = []
         smsTemplates = []
         emailSettings = CrmEmailSettings()

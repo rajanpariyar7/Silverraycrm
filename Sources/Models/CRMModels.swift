@@ -28,6 +28,91 @@ enum UserRole: String, Codable, Equatable {
     }
 }
 
+enum CRMMenuDestination: String, CaseIterable, Identifiable {
+    case dashboard
+    case clients
+    case leads
+    case tasks
+    case birthdays
+    case sendEmail
+    case emailTemplates
+    case emailCampaigns
+    case history
+    case reports
+    case bulkSms
+    case birthdayEmails
+    case salespeople
+    case emailSettings
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .dashboard: return "Dashboard"
+        case .clients: return "Clients"
+        case .leads: return "Leads"
+        case .tasks: return "My Tasks"
+        case .birthdays: return "Birthdays"
+        case .sendEmail: return "Send Email"
+        case .emailTemplates: return "Email Templates"
+        case .emailCampaigns: return "Email Campaigns"
+        case .history: return "Communication History"
+        case .reports: return "Reports"
+        case .bulkSms: return "Bulk SMS & Offers"
+        case .birthdayEmails: return "Birthday Emails"
+        case .salespeople: return "Salespeople"
+        case .emailSettings: return "Email & SMTP Settings"
+        }
+    }
+
+    var bottomBarTitle: String {
+        switch self {
+        case .dashboard: return "Home"
+        case .clients: return "Clients"
+        case .leads: return "Pipeline"
+        case .tasks: return "Tasks"
+        case .sendEmail: return "Send Email"
+        default: return title
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .dashboard: return "square.grid.2x2"
+        case .clients: return "person.2"
+        case .leads: return "chart.bar.xaxis"
+        case .tasks: return "checkmark.square"
+        case .birthdays: return "gift"
+        case .sendEmail: return "envelope"
+        case .emailTemplates: return "doc.text"
+        case .emailCampaigns: return "paperplane"
+        case .history: return "clock.arrow.circlepath"
+        case .reports: return "chart.bar"
+        case .bulkSms: return "bubble.left"
+        case .birthdayEmails: return "envelope.badge"
+        case .salespeople: return "person.3"
+        case .emailSettings: return "gearshape"
+        }
+    }
+
+    static var bottomBarTabs: [CRMMenuDestination] {
+        [.dashboard, .clients, .leads, .tasks, .sendEmail]
+    }
+
+    static func visibleMenuItems(for role: UserRole) -> [CRMMenuDestination] {
+        allCases.filter { item in
+            switch item {
+            case .bulkSms, .birthdayEmails, .emailSettings:
+                return role.isSuperAdmin
+            case .salespeople:
+                return role.isAdminOrHigher
+            default:
+                return true
+            }
+        }
+    }
+}
+
 struct CrmUser: Identifiable, Equatable {
     var id: String { uid }
     let uid: String
@@ -38,6 +123,16 @@ struct CrmUser: Identifiable, Equatable {
     var title: String = ""
     var branch: String = "Geebung HQ, QLD"
     var phone: String = ""
+
+    var firstName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.split(separator: " ").first.map(String.init) ?? trimmed
+    }
+
+    var initials: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.first.map { String($0).uppercased() } ?? "S"
+    }
 }
 
 struct CrmClient: Identifiable, Equatable, Hashable {
@@ -65,6 +160,63 @@ struct CrmClient: Identifiable, Equatable, Hashable {
     var emailSubscriptionStatus: String = "Subscribed"
 }
 
+struct CrmLead: Identifiable, Equatable {
+    var id: String = ""
+    var clientId: String = ""
+    var clientName: String = ""
+    var title: String = ""
+    var stage: String = "New"
+    var status: String = "Active"
+    var propertyInterest: String = ""
+    var estimatedValue: String = ""
+    var assignedSalespersonId: String = ""
+    var assignedSalespersonName: String = ""
+    var updatedAt: String = ""
+}
+
+struct CrmTask: Identifiable, Equatable {
+    var id: String = ""
+    var title: String = ""
+    var description: String = ""
+    var clientId: String = ""
+    var clientName: String = ""
+    var dueDate: String = ""
+    var priority: String = "Medium"
+    var status: String = "Open"
+    var assignedSalespersonId: String = ""
+    var assignedSalespersonName: String = ""
+}
+
+struct CrmEmailLog: Identifiable, Equatable {
+    var id: String = ""
+    var clientId: String = ""
+    var clientName: String = ""
+    var recipientEmail: String = ""
+    var subject: String = ""
+    var provider: String = "Brevo"
+    var status: String = "sent"
+    var senderName: String = ""
+    var error: String = ""
+    var timestamp: String = ""
+    var timestampEpochMs: TimeInterval = 0
+}
+
+struct SmsCampaign: Identifiable, Equatable {
+    var id: String = ""
+    var name: String = ""
+    var message: String = ""
+    var status: String = "Completed"
+    var createdAt: String = ""
+}
+
+struct BirthdayEmailConfig: Equatable {
+    var enabled: Bool = false
+    var subject: String = "Happy Birthday from Silver Ray Realty!"
+    var senderName: String = "Silver Ray Realty Australia"
+    var senderEmail: String = "noreply@updates.silverray.com.au"
+    var provider: String = "Brevo"
+}
+
 struct EmailTemplate: Identifiable, Equatable, Hashable {
     var id: String = ""
     var name: String = ""
@@ -87,6 +239,8 @@ struct SmsTemplate: Identifiable, Equatable, Hashable {
 
 struct CrmEmailSettings: Equatable {
     var companyName: String = "Silver Ray Realty Pty Ltd"
+    var companyPhone: String = "+61 7 3544 6165"
+    var companyEmail: String = "info@silverray.com.au"
     var emailProvider: String = "Brevo"
     var senderName: String = "Silver Ray Realty Australia"
     var senderEmail: String = "noreply@updates.silverray.com.au"
@@ -100,12 +254,17 @@ struct CrmEmailSettings: Equatable {
     var apiBaseUrl: String = ""
     var hasBrevoApiKey: Bool = false
     var hasSmtpPassword: Bool = false
+    var storedKeyMasked: String = ""
+    var storedKeyType: String = ""
+    var storedKeySource: String = ""
+    var lastSyncedAt: String = ""
 }
 
 struct StoredBrevoSecrets: Equatable {
     var brevoApiKey: String = ""
     var smtpPassword: String = ""
     var apiBaseUrl: String = ""
+    var sourceDoc: String = ""
 }
 
 struct CanonicalStaffEntry {

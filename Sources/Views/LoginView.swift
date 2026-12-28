@@ -46,7 +46,8 @@ struct LoginView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
 
-                    TextField("Email Address", text: $email)
+                    TextField("", text: $email, prompt: Text("Email Address").foregroundColor(BrandTheme.slateMuted))
+                        .foregroundColor(BrandTheme.slateInk)
                         .textContentType(.emailAddress)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
@@ -62,11 +63,12 @@ struct LoginView: View {
                     HStack {
                         Group {
                             if showPassword {
-                                TextField("Password", text: $password)
+                                TextField("", text: $password, prompt: Text("Password").foregroundColor(BrandTheme.slateMuted))
                             } else {
-                                SecureField("Password", text: $password)
+                                SecureField("", text: $password, prompt: Text("Password").foregroundColor(BrandTheme.slateMuted))
                             }
                         }
+                        .foregroundColor(BrandTheme.slateInk)
                         .textContentType(.password)
 
                         Button {

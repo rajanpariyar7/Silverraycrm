@@ -411,21 +411,165 @@ final class CRMRepository: @unchecked Sendable {
     }
 
     func loadBrevoSecretsForSuperAdmin() async throws -> StoredBrevoSecrets {
-        let snap = try await db.collection("crmSecrets").document("brevo").getDocument()
-        guard snap.exists, let d = snap.data() else {
-            return StoredBrevoSecrets()
+        var sources: [String] = []
+        var brevoApi = ""
+        var smtpPass = ""
+        var apiBase = ""
+
+        func ingest(_ label: String, _ data: [String: Any]?) {
+            guard let data, !data.isEmpty else { return }
+            let extracted = Self.extractSecretsFromDict(data)
+            var matched = false
+            if brevoApi.isEmpty && !extracted.brevoApiKey.isEmpty {
+                brevoApi = extracted.brevoApiKey
+                matched = true
+            }
+            if smtpPass.isEmpty && !extracted.smtpPassword.isEmpty {
+                smtpPass = extracted.smtpPassword
+                matched = true
+            }
+            if apiBase.isEmpty && !extracted.apiBaseUrl.isEmpty {
+                apiBase = extracted.apiBaseUrl
+            }
+            if matched && !sources.contains(label) { sources.append(label) }
         }
+
+        let secretSnap = try? await db.collection("crmSecrets").document("brevo").getDocument()
+        ingest("crmSecrets/brevo", secretSnap?.data())
+
+        let settingsSnap = try? await db.collection("crmSettings").document("default").getDocument()
+        ingest("crmSettings/default", settingsSnap?.data())
+
+        if brevoApi.isEmpty || smtpPass.isEmpty {
+            if let allSecrets = try? await db.collection("crmSecrets").getDocuments() {
+                for doc in allSecrets.documents where doc.documentID != "brevo" {
+                    ingest("crmSecrets/\(doc.documentID)", doc.data())
+                }
+            }
+        }
+        if brevoApi.isEmpty && smtpPass.isEmpty {
+            if let allSettings = try? await db.collection("crmSettings").getDocuments() {
+                for doc in allSettings.documents where doc.documentID != "default" {
+                    ingest("crmSettings/\(doc.documentID)", doc.data())
+                }
+            }
+        }
+
+        if brevoApi.isEmpty && smtpPass.lowercased().hasPrefix("xkeysib-") {
+            brevoApi = smtpPass
+        } else if smtpPass.isEmpty && brevoApi.lowercased().hasPrefix("xsmtpsib-") {
+            smtpPass = brevoApi
+        }
+
         return StoredBrevoSecrets(
-            brevoApiKey: ((d["brevoApiKey"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
-            smtpPassword: ((d["smtpPassword"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
-            apiBaseUrl: ((d["apiBaseUrl"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            brevoApiKey: brevoApi,
+            smtpPassword: smtpPass,
+            apiBaseUrl: apiBase,
+            sourceDoc: sources.joined(separator: " + ")
         )
+    }
+
+    private static func extractSecretsFromDict(_ root: [String: Any]) -> StoredBrevoSecrets {
+        let apiKeys = [
+            "brevoApiKey", "brevo_api_key", "brevoKey", "brevo_key",
+            "apiKey", "api_key", "transactionalApiKey", "emailApiKey"
+        ]
+        let smtpKeys = [
+            "smtpPassword", "smtp_password", "smtpPass", "smtp_pass",
+            "smtpKey", "smtp_key", "mailPassword", "mail_password", "password", "pass"
+        ]
+        let baseKeys = ["apiBaseUrl", "api_base_url"]
+
+        var foundApi = ""
+        var foundPass = ""
+        var foundBase = ""
+
+        func scan(_ dict: [String: Any], depth: Int) {
+            guard depth <= 2 else { return }
+            for k in apiKeys {
+                if let val = dict[k] as? String {
+                    let trimmed = val.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty && !trimmed.contains("••••") && !trimmed.contains("***") {
+                        if trimmed.lowercased().hasPrefix("xsmtpsib-") && foundPass.isEmpty { foundPass = trimmed }
+                        else if foundApi.isEmpty { foundApi = trimmed }
+                    }
+                }
+            }
+            for k in smtpKeys {
+                if let val = dict[k] as? String {
+                    let trimmed = val.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty && !trimmed.contains("••••") && !trimmed.contains("***") {
+                        if trimmed.lowercased().hasPrefix("xkeysib-") && foundApi.isEmpty { foundApi = trimmed }
+                        else if foundPass.isEmpty { foundPass = trimmed }
+                    }
+                }
+            }
+            for k in baseKeys {
+                if let val = dict[k] as? String {
+                    let trimmed = val.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty && foundBase.isEmpty { foundBase = trimmed }
+                }
+            }
+            for (_, rawVal) in dict {
+                if let str = rawVal as? String {
+                    let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.count > 20 && !trimmed.contains("••••") && !trimmed.contains("***") {
+                        if trimmed.lowercased().hasPrefix("xkeysib-") && foundApi.isEmpty {
+                            foundApi = trimmed
+                        } else if trimmed.lowercased().hasPrefix("xsmtpsib-") && foundPass.isEmpty {
+                            foundPass = trimmed
+                        }
+                    }
+                } else if let nested = rawVal as? [String: Any] {
+                    scan(nested, depth: depth + 1)
+                }
+            }
+        }
+
+        scan(root, depth: 0)
+        return StoredBrevoSecrets(brevoApiKey: foundApi, smtpPassword: foundPass, apiBaseUrl: foundBase)
+    }
+
+    static func maskKey(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let typeSuffix = trimmed.lowercased().hasPrefix("xkeysib-") ? " (API)" : " (SMTP)"
+        if let dashIdx = trimmed.firstIndex(of: "-"), trimmed.count > 14 {
+            let prefixEnd = trimmed.index(after: dashIdx)
+            let prefix = String(trimmed[..<prefixEnd])
+            let tail = String(trimmed.suffix(4))
+            return "\(prefix)•••••••\(tail)\(typeSuffix)"
+        }
+        if trimmed.count > 8 {
+            return "\(trimmed.prefix(4))•••••••\(trimmed.suffix(4))\(typeSuffix)"
+        }
+        return "••••••••\(typeSuffix)"
+    }
+
+    private func formatFirestoreDate(_ value: Any?) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.timeZone = TimeZone(identifier: "Australia/Brisbane") ?? .current
+        if let ts = value as? Timestamp {
+            return formatter.string(from: ts.dateValue())
+        }
+        if let date = value as? Date {
+            return formatter.string(from: date)
+        }
+        if let str = value as? String {
+            let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return ""
     }
 
     func loadEmailSettingsForSuperAdmin() async throws -> CrmEmailSettings {
         let snap = try await db.collection("crmSettings").document("default").getDocument()
-        let secrets = (try? await loadBrevoSecretsForSuperAdmin()) ?? StoredBrevoSecrets()
-        let settingsBase = trimTrailingSlash(((snap.data()?["apiBaseUrl"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+        let settingsData = snap.data()
+        let secrets = try await loadBrevoSecretsForSuperAdmin()
+
+        let settingsBase = trimTrailingSlash(((settingsData?["apiBaseUrl"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
         let fsBase = settingsBase.isEmpty ? trimTrailingSlash(secrets.apiBaseUrl) : settingsBase
         if !fsBase.isEmpty {
             saveApiBaseUrl(fsBase)
@@ -433,19 +577,43 @@ final class CRMRepository: @unchecked Sendable {
         let apiBase = fsBase.isEmpty ? getSavedApiBaseUrl() : fsBase
         let hasApiKey = secrets.brevoApiKey.lowercased().hasPrefix("xkeysib-")
         let hasSmtpPass = !secrets.smtpPassword.isEmpty
-        let isConfigured = hasApiKey || hasSmtpPass
+        let explicitConfigured = (settingsData?["smtpConfigured"] as? Bool) ?? false
+        let docSmtpMasked = ((settingsData?["smtpKeyMasked"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let docBrevoMasked = ((settingsData?["brevoKeyMasked"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let docKeyType = ((settingsData?["smtpKeyType"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
-        guard snap.exists, let d = snap.data() else {
+        let isConfigured = hasApiKey || hasSmtpPass || explicitConfigured || !docSmtpMasked.isEmpty || !docBrevoMasked.isEmpty
+        let maskedPreview: String = {
+            if !secrets.smtpPassword.isEmpty { return Self.maskKey(secrets.smtpPassword) }
+            if !secrets.brevoApiKey.isEmpty { return Self.maskKey(secrets.brevoApiKey) }
+            if !docSmtpMasked.isEmpty {
+                return docKeyType.isEmpty ? docSmtpMasked : "\(docSmtpMasked) (\(docKeyType))"
+            }
+            if !docBrevoMasked.isEmpty { return "\(docBrevoMasked) (API)" }
+            return ""
+        }()
+        let lastSynced = formatFirestoreDate(settingsData?["lastSyncedAt"] ?? settingsData?["updatedAt"])
+        let sourceLabel = !secrets.sourceDoc.isEmpty
+            ? secrets.sourceDoc
+            : (isConfigured ? "crmSettings/default" : "")
+
+        guard snap.exists, let d = settingsData else {
             return CrmEmailSettings(
                 smtpConfigured: isConfigured,
                 apiBaseUrl: apiBase,
                 hasBrevoApiKey: hasApiKey,
-                hasSmtpPassword: hasSmtpPass
+                hasSmtpPassword: hasSmtpPass,
+                storedKeyMasked: maskedPreview,
+                storedKeyType: hasApiKey ? "API" : (hasSmtpPass ? "SMTP" : docKeyType),
+                storedKeySource: sourceLabel,
+                lastSyncedAt: lastSynced
             )
         }
         let senderRaw = ((d["senderEmail"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return CrmEmailSettings(
             companyName: nonEmpty(d["companyName"] as? String) ?? "Silver Ray Realty Pty Ltd",
+            companyPhone: nonEmpty(d["companyPhone"] as? String) ?? "+61 7 3544 6165",
+            companyEmail: nonEmpty(d["companyEmail"] as? String) ?? "info@silverray.com.au",
             emailProvider: nonEmpty(d["emailProvider"] as? String) ?? "Brevo",
             senderName: nonEmpty(d["senderName"] as? String) ?? "Silver Ray Realty Australia",
             senderEmail: senderRaw.isEmpty ? "noreply@updates.silverray.com.au" : senderRaw,
@@ -458,7 +626,11 @@ final class CRMRepository: @unchecked Sendable {
             enforceAustralianSpamAct: (d["enforceAustralianSpamAct"] as? Bool) ?? true,
             apiBaseUrl: apiBase,
             hasBrevoApiKey: hasApiKey,
-            hasSmtpPassword: hasSmtpPass
+            hasSmtpPassword: hasSmtpPass || (!docSmtpMasked.isEmpty && docKeyType.uppercased() != "API"),
+            storedKeyMasked: maskedPreview,
+            storedKeyType: hasApiKey ? "API" : (hasSmtpPass ? "SMTP" : docKeyType),
+            storedKeySource: sourceLabel,
+            lastSyncedAt: lastSynced
         )
     }
 
@@ -484,27 +656,44 @@ final class CRMRepository: @unchecked Sendable {
             ? trimmedInput
             : (!mergedSmtpPassword.isEmpty ? mergedSmtpPassword : mergedBrevoApiKey)
 
-        let payload: [String: Any] = [
+        let hasAnyKey = !mergedSmtpPassword.isEmpty || !mergedBrevoApiKey.isEmpty || settings.smtpConfigured
+        var payload: [String: Any] = [
             "id": "default",
             "companyName": String((nonEmpty(settings.companyName) ?? "Silver Ray Realty Pty Ltd").prefix(160)),
+            "companyPhone": String((nonEmpty(settings.companyPhone) ?? "+61 7 3544 6165").prefix(40)),
+            "companyEmail": String((nonEmpty(settings.companyEmail) ?? "info@silverray.com.au").prefix(254)),
             "emailProvider": nonEmpty(settings.emailProvider) ?? "Brevo",
             "senderName": String((nonEmpty(settings.senderName) ?? "Silver Ray Realty Australia").prefix(120)),
             "senderEmail": String((nonEmpty(settings.senderEmail) ?? "noreply@updates.silverray.com.au").prefix(254)),
-            "replyToEmail": String(settings.replyToEmail.trimmingCharacters(in: .whitespacesAndNewlines).prefix(254)),
+            "replyToEmail": String((nonEmpty(settings.replyToEmail) ?? "info@silverray.com.au").prefix(254)),
             "smtpHost": String(settings.smtpHost.trimmingCharacters(in: .whitespacesAndNewlines).prefix(253)),
             "smtpPort": settings.smtpPort,
             "smtpSecure": settings.smtpSecure,
             "smtpUser": String(settings.smtpUser.trimmingCharacters(in: .whitespacesAndNewlines).prefix(254)),
+            "smtpConfigured": hasAnyKey,
             "enforceAustralianSpamAct": settings.enforceAustralianSpamAct,
             "projectId": "silverrayrealtyweb",
             "databaseName": Self.defaultDatabaseId,
             "firestoreRegion": "asia-south1",
             "supportEmail": CanonicalRoster.superAdminEmail,
             "apiBaseUrl": String(cleanBaseUrl.prefix(300)),
+            "lastSyncedAt": FieldValue.serverTimestamp(),
             "updatedBy": actorUid,
             "updatedAt": FieldValue.serverTimestamp()
         ]
-        try await db.collection("crmSettings").document("default").setData(payload)
+        if !mergedSmtpPassword.isEmpty {
+            payload["smtpPassword"] = mergedSmtpPassword
+            payload["smtpKeyMasked"] = Self.maskKey(mergedSmtpPassword)
+            payload["smtpKeyType"] = "SMTP"
+        }
+        if !mergedBrevoApiKey.isEmpty {
+            payload["brevoApiKey"] = mergedBrevoApiKey
+            payload["brevoKeyMasked"] = Self.maskKey(mergedBrevoApiKey)
+            if mergedSmtpPassword.isEmpty {
+                payload["smtpKeyType"] = "API"
+            }
+        }
+        try await db.collection("crmSettings").document("default").setData(payload, merge: true)
 
         var secretPayload: [String: Any] = [
             "id": "brevo",
@@ -519,7 +708,7 @@ final class CRMRepository: @unchecked Sendable {
         if !mergedBrevoApiKey.isEmpty {
             secretPayload["brevoApiKey"] = mergedBrevoApiKey
         }
-        try await db.collection("crmSecrets").document("brevo").setData(secretPayload)
+        try await db.collection("crmSecrets").document("brevo").setData(secretPayload, merge: true)
 
         do {
             var body: [String: Any] = [
@@ -541,15 +730,15 @@ final class CRMRepository: @unchecked Sendable {
                 jsonObject: body,
                 timeout: 12
             )
-            return "Saved settings & Brevo credential to Firebase and applied to CRM server (\(settings.smtpHost):\(settings.smtpPort))."
+            return "Saved settings & Brevo credential to Cloud Sync (Web/iOS/Android) and applied to \(cleanBaseUrl)."
         } catch {
             if !mergedBrevoApiKey.isEmpty {
-                return "Saved settings & Brevo API key to Firebase (silverraycrm). Direct Brevo SMTP REST API is ready."
+                return "Saved settings & Brevo API key to Cloud Sync. Direct Brevo API ready. (Server note: \(error.localizedDescription))"
             }
             if !mergedSmtpPassword.isEmpty {
-                return "Saved settings & Brevo SMTP relay password (xsmtpsib-...) to Firebase (silverraycrm). CRM server at \(cleanBaseUrl) is currently unreachable."
+                return "Saved settings & Brevo SMTP key to Cloud Sync (Web/iOS/Android). Note: \(cleanBaseUrl) replied: \(error.localizedDescription)"
             }
-            return "Saved settings to Firebase (server at \(cleanBaseUrl) unreachable: \(error.localizedDescription))."
+            return "Saved settings to Cloud Sync. Note: \(cleanBaseUrl) replied: \(error.localizedDescription)"
         }
     }
 
@@ -558,11 +747,36 @@ final class CRMRepository: @unchecked Sendable {
         settings: CrmEmailSettings,
         smtpPassword: String,
         testRecipient: String,
-        storedBrevoApiKey: String = ""
+        storedBrevoApiKey: String = "",
+        storedSmtpPassword: String = ""
     ) async throws -> String {
         let trimmedBase = trimTrailingSlash(settings.apiBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines))
         let cleanBaseUrl = trimmedBase.isEmpty ? getSavedApiBaseUrl() : trimmedBase
         let trimmedInput = smtpPassword.trimmingCharacters(in: .whitespacesAndNewlines)
+        let recipient = testRecipient.trimmingCharacters(in: .whitespacesAndNewlines)
+        let brevoKey = {
+            let direct = resolveBrevoApiKey(sessionSecret: trimmedInput)
+            return direct.isEmpty ? resolveBrevoApiKey(sessionSecret: storedBrevoApiKey) : direct
+        }()
+        let smtpKey: String = {
+            if !trimmedInput.isEmpty && !trimmedInput.lowercased().hasPrefix("xkeysib-") { return trimmedInput }
+            return storedSmtpPassword.trimmingCharacters(in: .whitespacesAndNewlines)
+        }()
+        let companyPhone = nonEmpty(settings.companyPhone) ?? "+61 7 3544 6165"
+        let companyEmail = nonEmpty(settings.companyEmail) ?? "info@silverray.com.au"
+        let html = "<p>Your Brevo Transactional email connection for <strong>\(settings.companyName)</strong> is active and verified.</p><p>Phone: \(companyPhone) &nbsp;|&nbsp; Email: \(companyEmail)</p>"
+
+        if !brevoKey.isEmpty {
+            try await sendSingleViaBrevoRestApi(
+                apiKey: brevoKey,
+                settings: settings,
+                recipientEmail: recipient,
+                recipientName: "CRM Test Recipient",
+                subject: "Silver Ray Realty SMTP API Verification",
+                htmlContent: html
+            )
+            return "Verified! Test email sent to \(recipient) via Brevo v3 API."
+        }
 
         do {
             var body: [String: Any] = [
@@ -572,45 +786,43 @@ final class CRMRepository: @unchecked Sendable {
                 "smtpUser": settings.smtpUser.trimmingCharacters(in: .whitespacesAndNewlines),
                 "senderName": settings.senderName.trimmingCharacters(in: .whitespacesAndNewlines),
                 "senderEmail": settings.senderEmail.trimmingCharacters(in: .whitespacesAndNewlines),
-                "replyToEmail": settings.replyToEmail.trimmingCharacters(in: .whitespacesAndNewlines),
-                "testRecipient": testRecipient.trimmingCharacters(in: .whitespacesAndNewlines)
+                "replyToEmail": nonEmpty(settings.replyToEmail) ?? "info@silverray.com.au",
+                "testRecipient": recipient
             ]
-            if !trimmedInput.isEmpty {
-                body["smtpPassword"] = trimmedInput
-            }
+            if !smtpKey.isEmpty { body["smtpPassword"] = smtpKey }
             let parsed = try await postJson(
                 urlString: "\(cleanBaseUrl)/api/settings/smtp/test",
                 bearerToken: idToken,
                 jsonObject: body,
-                timeout: 18
+                timeout: 14
             )
             if let message = parsed["message"] as? String, !message.isEmpty {
                 return message
             }
             return "SMTP verified successfully via CRM server."
         } catch {
-            let brevoKey = {
-                let direct = resolveBrevoApiKey(sessionSecret: trimmedInput)
-                return direct.isEmpty ? resolveBrevoApiKey(sessionSecret: storedBrevoApiKey) : direct
-            }()
-            if !brevoKey.isEmpty {
-                try await sendSingleViaBrevoRestApi(
-                    apiKey: brevoKey,
-                    settings: settings,
-                    recipientEmail: testRecipient.trimmingCharacters(in: .whitespacesAndNewlines),
-                    recipientName: "CRM Test Recipient",
-                    subject: "Silver Ray Realty SMTP API Verification",
-                    htmlContent: "<p>Your Brevo Transactional SMTP API connection for <strong>\(settings.companyName)</strong> is active and verified.</p>"
+            let serverDetail = error.localizedDescription
+            if !smtpKey.isEmpty {
+                try await DirectSmtpClient.sendHtml(
+                    DirectSmtpClient.SmtpMessage(
+                        host: nonEmpty(settings.smtpHost) ?? "smtp-relay.brevo.com",
+                        port: (1...65535).contains(settings.smtpPort) ? settings.smtpPort : 587,
+                        useImplicitTls: settings.smtpSecure || settings.smtpPort == 465,
+                        username: nonEmpty(settings.smtpUser) ?? "c52c87001@smtp-brevo.com",
+                        password: smtpKey,
+                        fromEmail: nonEmpty(settings.senderEmail) ?? "noreply@updates.silverray.com.au",
+                        fromName: nonEmpty(settings.senderName) ?? "Silver Ray Realty Australia",
+                        replyToEmail: nonEmpty(settings.replyToEmail) ?? "info@silverray.com.au",
+                        toEmail: recipient,
+                        toName: "CRM Test Recipient",
+                        subject: "Silver Ray Realty SMTP Verification",
+                        htmlBody: html
+                    )
                 )
-                return "Verified! Test email sent to \(testRecipient.trimmingCharacters(in: .whitespacesAndNewlines)) via Brevo SMTP API."
-            }
-            if trimmedInput.lowercased().hasPrefix("xsmtpsib-") || settings.hasSmtpPassword {
-                throw CRMServiceError.message(
-                    "Your Brevo SMTP relay password (xsmtpsib-...) is stored in Firebase for the CRM server, but \(cleanBaseUrl) could not be reached right now. Start your Silver Ray CRM - React server or save an xkeysib-... API key in Email SMTP for direct mobile sending."
-                )
+                return "Verified! Test email sent to \(recipient) directly via Brevo SMTP (\(settings.smtpHost):\(settings.smtpPort))."
             }
             throw CRMServiceError.message(
-                "CRM server at \(cleanBaseUrl) could not be reached and no Brevo API key (xkeysib-...) is saved in Firebase. Enter your Silver Ray CRM - React URL or save a Brevo key in Email SMTP settings."
+                "No Brevo API/SMTP key found in database (\(settings.storedKeySource.isEmpty ? "crmSettings/default" : settings.storedKeySource)), and \(cleanBaseUrl) replied: \(serverDetail)."
             )
         }
     }
@@ -624,10 +836,47 @@ final class CRMRepository: @unchecked Sendable {
         provider: String,
         settings: CrmEmailSettings,
         sessionSecret: String,
-        hasSmtpPasswordFallback: Bool = false
+        sessionSmtpPassword: String = ""
     ) async throws -> String {
         let trimmedBase = trimTrailingSlash(settings.apiBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines))
         let cleanBaseUrl = trimmedBase.isEmpty ? getSavedApiBaseUrl() : trimmedBase
+        let brevoKey = resolveBrevoApiKey(sessionSecret: sessionSecret)
+        let smtpKey = sessionSmtpPassword.trimmingCharacters(in: .whitespacesAndNewlines)
+        let companyPhone = nonEmpty(settings.companyPhone) ?? "+61 7 3544 6165"
+        let companyEmail = nonEmpty(settings.companyEmail) ?? "info@silverray.com.au"
+        let companyName = nonEmpty(settings.companyName) ?? "Silver Ray Realty Pty Ltd"
+
+        func personalize(_ text: String, _ client: CrmClient) -> String {
+            let firstName = client.firstName.isEmpty
+                ? (client.fullName.split(separator: " ").first.map(String.init) ?? "Client")
+                : client.firstName
+            let fullName = client.fullName.isEmpty ? firstName : client.fullName
+            let suburb = client.suburb.isEmpty ? "your area" : client.suburb
+            return text
+                .replacingOccurrences(of: "{{firstName}}", with: firstName)
+                .replacingOccurrences(of: "{{fullName}}", with: fullName)
+                .replacingOccurrences(of: "{{suburb}}", with: suburb)
+                .replacingOccurrences(of: "{{companyName}}", with: companyName)
+                .replacingOccurrences(of: "{{companyPhone}}", with: companyPhone)
+                .replacingOccurrences(of: "{{companyEmail}}", with: companyEmail)
+        }
+
+        if !brevoKey.isEmpty {
+            var sentCount = 0
+            for client in recipients {
+                let fullName = client.fullName.isEmpty ? client.firstName : client.fullName
+                try await sendSingleViaBrevoRestApi(
+                    apiKey: brevoKey,
+                    settings: settings,
+                    recipientEmail: client.email.trimmingCharacters(in: .whitespacesAndNewlines),
+                    recipientName: fullName,
+                    subject: personalize(subject, client),
+                    htmlContent: personalize(htmlBody, client)
+                )
+                sentCount += 1
+            }
+            return "Sent \(sentCount) email(s) via Brevo v3 API."
+        }
 
         do {
             let payload: [String: Any] = [
@@ -642,50 +891,165 @@ final class CRMRepository: @unchecked Sendable {
                 urlString: "\(cleanBaseUrl)/api/campaigns/send",
                 bearerToken: idToken,
                 jsonObject: payload,
-                timeout: 25
+                timeout: 18
             )
             return "Dispatched email to \(recipients.count) client(s) via Silver Ray CRM server (\(provider))."
         } catch {
-            let brevoKey = resolveBrevoApiKey(sessionSecret: sessionSecret)
-            if !brevoKey.isEmpty {
+            let serverDetail = error.localizedDescription
+            if !smtpKey.isEmpty && !smtpKey.lowercased().hasPrefix("xkeysib-") {
                 var sentCount = 0
                 for client in recipients {
-                    let firstName = client.firstName.isEmpty
-                        ? (client.fullName.split(separator: " ").first.map(String.init) ?? "Client")
-                        : client.firstName
-                    let fullName = client.fullName.isEmpty ? firstName : client.fullName
-                    let suburb = client.suburb.isEmpty ? "your area" : client.suburb
-
-                    let personalizedSubject = subject
-                        .replacingOccurrences(of: "{{firstName}}", with: firstName)
-                        .replacingOccurrences(of: "{{fullName}}", with: fullName)
-                        .replacingOccurrences(of: "{{suburb}}", with: suburb)
-                    let personalizedBody = htmlBody
-                        .replacingOccurrences(of: "{{firstName}}", with: firstName)
-                        .replacingOccurrences(of: "{{fullName}}", with: fullName)
-                        .replacingOccurrences(of: "{{suburb}}", with: suburb)
-
-                    try await sendSingleViaBrevoRestApi(
-                        apiKey: brevoKey,
-                        settings: settings,
-                        recipientEmail: client.email.trimmingCharacters(in: .whitespacesAndNewlines),
-                        recipientName: fullName,
-                        subject: personalizedSubject,
-                        htmlContent: personalizedBody
+                    let fullName = client.fullName.isEmpty ? client.firstName : client.fullName
+                    try await DirectSmtpClient.sendHtml(
+                        DirectSmtpClient.SmtpMessage(
+                            host: nonEmpty(settings.smtpHost) ?? "smtp-relay.brevo.com",
+                            port: (1...65535).contains(settings.smtpPort) ? settings.smtpPort : 587,
+                            useImplicitTls: settings.smtpSecure || settings.smtpPort == 465,
+                            username: nonEmpty(settings.smtpUser) ?? "c52c87001@smtp-brevo.com",
+                            password: smtpKey,
+                            fromEmail: nonEmpty(settings.senderEmail) ?? "noreply@updates.silverray.com.au",
+                            fromName: nonEmpty(settings.senderName) ?? "Silver Ray Realty Australia",
+                            replyToEmail: nonEmpty(settings.replyToEmail) ?? "info@silverray.com.au",
+                            toEmail: client.email.trimmingCharacters(in: .whitespacesAndNewlines),
+                            toName: fullName,
+                            subject: personalize(subject, client),
+                            htmlBody: personalize(htmlBody, client)
+                        )
                     )
                     sentCount += 1
                 }
-                return "Sent \(sentCount) email(s) via Brevo SMTP API."
-            }
-            if hasSmtpPasswordFallback || settings.hasSmtpPassword {
-                throw CRMServiceError.message(
-                    "CRM server at \(cleanBaseUrl) is unreachable. Your Brevo SMTP relay password (xsmtpsib-...) is saved in Firebase for the server relay; add an xkeysib-... key in Email SMTP for direct mobile sending or switch to Device Mail App."
-                )
+                return "Sent \(sentCount) email(s) directly via Brevo SMTP (\(settings.smtpHost):\(settings.smtpPort))."
             }
             throw CRMServiceError.message(
-                "Could not send via \(cleanBaseUrl) and no Brevo API key (xkeysib-...) is saved in Firebase. Save a Brevo key or Silver Ray CRM - React URL in Email SMTP settings."
+                "Send failed via \(cleanBaseUrl): \(serverDetail). Save a Brevo API/SMTP key in Email & SMTP Settings or switch to Device Mail App."
             )
         }
+    }
+
+    // MARK: - Web CRM Parity Loaders
+
+    func loadScopedLeads(user: CrmUser) async throws -> [CrmLead] {
+        let base = db.collection("leads")
+        let snap: QuerySnapshot = user.role.isAdminOrHigher
+            ? try await base.getDocuments()
+            : try await base.whereField("assignedSalespersonId", isEqualTo: user.uid).getDocuments()
+        return snap.documents.map { doc in
+            let d = doc.data()
+            return CrmLead(
+                id: (d["id"] as? String) ?? doc.documentID,
+                clientId: (d["clientId"] as? String) ?? "",
+                clientName: (d["clientName"] as? String) ?? (d["title"] as? String) ?? "Lead",
+                title: (d["title"] as? String) ?? (d["propertyInterest"] as? String) ?? "",
+                stage: (d["stage"] as? String) ?? (d["status"] as? String) ?? "New",
+                status: (d["status"] as? String) ?? "Active",
+                propertyInterest: (d["propertyInterest"] as? String) ?? "",
+                estimatedValue: (d["estimatedValue"] as? String) ?? (d["budget"] as? String) ?? "",
+                assignedSalespersonId: (d["assignedSalespersonId"] as? String) ?? "",
+                assignedSalespersonName: (d["assignedSalespersonName"] as? String) ?? "",
+                updatedAt: formatFirestoreDate(d["updatedAt"] ?? d["createdAt"])
+            )
+        }
+    }
+
+    func loadScopedTasks(user: CrmUser) async throws -> [CrmTask] {
+        let base = db.collection("tasks")
+        let snap: QuerySnapshot = user.role.isAdminOrHigher
+            ? try await base.getDocuments()
+            : try await base.whereField("assignedSalespersonId", isEqualTo: user.uid).getDocuments()
+        return snap.documents.map { doc in
+            let d = doc.data()
+            return CrmTask(
+                id: (d["id"] as? String) ?? doc.documentID,
+                title: (d["title"] as? String) ?? "Follow-up Task",
+                description: (d["description"] as? String) ?? (d["notes"] as? String) ?? "",
+                clientId: (d["clientId"] as? String) ?? "",
+                clientName: (d["clientName"] as? String) ?? "",
+                dueDate: (d["dueDate"] as? String) ?? "",
+                priority: (d["priority"] as? String) ?? "Medium",
+                status: (d["status"] as? String) ?? "Open",
+                assignedSalespersonId: (d["assignedSalespersonId"] as? String) ?? "",
+                assignedSalespersonName: (d["assignedSalespersonName"] as? String) ?? ""
+            )
+        }.sorted { $0.dueDate < $1.dueDate }
+    }
+
+    func toggleTaskCompletion(_ task: CrmTask) async throws {
+        let nextStatus = (task.status.lowercased() == "completed" || task.status.lowercased() == "done") ? "Open" : "Completed"
+        try await db.collection("tasks").document(task.id).setData([
+            "status": nextStatus,
+            "updatedAt": FieldValue.serverTimestamp()
+        ], merge: true)
+    }
+
+    func loadEmailSendLogs(user: CrmUser) async throws -> [CrmEmailLog] {
+        guard user.role.isAdminOrHigher else { return [] }
+        let snap = try await db.collection("emailSendLogs").getDocuments()
+        return snap.documents.map { doc in
+            let d = doc.data()
+            let ts = d["timestamp"] ?? d["sentAt"] ?? d["createdAt"]
+            let epochMs: TimeInterval = {
+                if let t = ts as? Timestamp { return t.dateValue().timeIntervalSince1970 * 1000 }
+                if let n = ts as? NSNumber { return n.doubleValue }
+                return 0
+            }()
+            return CrmEmailLog(
+                id: (d["id"] as? String) ?? doc.documentID,
+                clientId: (d["clientId"] as? String) ?? "",
+                clientName: (d["clientName"] as? String) ?? "",
+                recipientEmail: (d["recipientEmail"] as? String) ?? (d["email"] as? String) ?? "",
+                subject: (d["subject"] as? String) ?? "(No Subject)",
+                provider: (d["provider"] as? String) ?? "Brevo",
+                status: (d["status"] as? String) ?? "sent",
+                senderName: (d["senderName"] as? String) ?? "",
+                error: (d["error"] as? String) ?? (d["reason"] as? String) ?? "",
+                timestamp: formatFirestoreDate(ts),
+                timestampEpochMs: epochMs
+            )
+        }.sorted { $0.timestampEpochMs > $1.timestampEpochMs }
+    }
+
+    func loadUsersForAdmin() async throws -> [CrmUser] {
+        let snap = try await db.collection("users").getDocuments()
+        return snap.documents.compactMap { doc in
+            let d = doc.data()
+            let role = UserRole.fromRaw(d["role"] as? String) ?? .salesperson
+            return CrmUser(
+                uid: (d["uid"] as? String) ?? doc.documentID,
+                name: (d["name"] as? String) ?? (d["email"] as? String) ?? "Staff",
+                email: (d["email"] as? String) ?? "",
+                role: role,
+                status: (d["status"] as? String) ?? "ACTIVE",
+                title: (d["title"] as? String) ?? "",
+                branch: (d["branch"] as? String) ?? "Geebung HQ, QLD",
+                phone: (d["phone"] as? String) ?? ""
+            )
+        }.sorted { $0.name.lowercased() < $1.name.lowercased() }
+    }
+
+    func loadSmsCampaignsForSuperAdmin() async throws -> [SmsCampaign] {
+        let snap = try await db.collection("smsCampaigns").getDocuments()
+        return snap.documents.map { doc in
+            let d = doc.data()
+            return SmsCampaign(
+                id: (d["id"] as? String) ?? doc.documentID,
+                name: (d["name"] as? String) ?? "SMS Campaign",
+                message: (d["message"] as? String) ?? "",
+                status: (d["status"] as? String) ?? "Completed",
+                createdAt: formatFirestoreDate(d["createdAt"])
+            )
+        }
+    }
+
+    func loadBirthdayEmailConfigForSuperAdmin() async throws -> BirthdayEmailConfig {
+        let snap = try await db.collection("birthdayEmailSettings").document("default").getDocument()
+        guard let d = snap.data() else { return BirthdayEmailConfig() }
+        return BirthdayEmailConfig(
+            enabled: (d["enabled"] as? Bool) ?? false,
+            subject: (d["subject"] as? String) ?? "Happy Birthday from Silver Ray Realty!",
+            senderName: (d["senderName"] as? String) ?? "Silver Ray Realty Australia",
+            senderEmail: (d["senderEmail"] as? String) ?? "noreply@updates.silverray.com.au",
+            provider: (d["provider"] as? String) ?? "Brevo"
+        )
     }
 
     private func sendSingleViaBrevoRestApi(
@@ -749,16 +1113,30 @@ final class CRMRepository: @unchecked Sendable {
         request.httpMethod = "POST"
         request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = try JSONSerialization.data(withJSONObject: jsonObject)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let session = URLSession(configuration: .default, delegate: PostRedirectPreservingDelegate(), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let (data, response) = try await session.data(for: request)
+        let httpResp = response as? HTTPURLResponse
+        let statusCode = httpResp?.statusCode ?? 0
+        let contentType = (httpResp?.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
         let text = String(data: data, encoding: .utf8) ?? ""
+        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if contentType.contains("text/html") ||
+            trimmedText.hasPrefix("<!") ||
+            trimmedText.hasPrefix("<html") ||
+            trimmedText.hasPrefix("<script") ||
+            trimmedText.hasPrefix("(function") {
+            throw CRMServiceError.message("CRM web URL returned an HTML web page instead of a JSON API response.")
+        }
         let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
 
         guard (200...299).contains(statusCode), let parsed else {
             let errMsg = (parsed?["error"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                ?? "CRM server returned \(statusCode) (\(summarizeHttpError(text)))"
+                ?? (parsed?["message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                ?? "HTTP \(statusCode) (\(summarizeHttpError(text)))"
             throw CRMServiceError.message(errMsg)
         }
         return parsed
@@ -782,7 +1160,31 @@ final class CRMRepository: @unchecked Sendable {
             .replacingOccurrences(of: #"<[^>]*>"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        if stripped.isEmpty { return "Unexpected response" }
-        return stripped.count > 140 ? "\(stripped.prefix(140))..." : stripped
+        if stripped.isEmpty { return "Empty or unreachable response" }
+        return stripped.count > 120 ? "\(stripped.prefix(120))..." : stripped
+    }
+}
+
+private final class PostRedirectPreservingDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let original = task.originalRequest,
+              original.httpMethod == "POST",
+              (301...308).contains(response.statusCode),
+              let targetUrl = request.url else {
+            completionHandler(request)
+            return
+        }
+        var redirected = original
+        redirected.url = targetUrl
+        if targetUrl.host?.lowercased() != original.url?.host?.lowercased() {
+            redirected.setValue(nil, forHTTPHeaderField: "Authorization")
+        }
+        completionHandler(redirected)
     }
 }
