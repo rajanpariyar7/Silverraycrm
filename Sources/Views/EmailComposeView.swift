@@ -362,9 +362,14 @@ struct EmailComposeView: View {
                         .foregroundColor(BrandTheme.slateInk)
                     Text(useMailApp
                          ? "Device Mail App (opens native Mail composer)"
-                         : (vm.emailSettings.smtpConfigured
-                            ? "Brevo Cloud Sync Ready (\(vm.emailSettings.smtpHost))"
-                            : "Default: Brevo SMTP API"))
+                         : {
+                             let host = vm.emailSettings.smtpHost.isEmpty ? "smtp-relay.brevo.com" : vm.emailSettings.smtpHost
+                             let port = (1...65535).contains(vm.emailSettings.smtpPort) ? vm.emailSettings.smtpPort : 587
+                             let sender = vm.emailSettings.senderEmail.isEmpty ? "noreply@updates.silverray.com.au" : vm.emailSettings.senderEmail
+                             return vm.emailSettings.smtpConfigured
+                                ? "Brevo Cloud Sync Ready (\(host):\(port) · \(sender))"
+                                : "Brevo SMTP (\(host):\(port) · \(sender))"
+                         }())
                         .font(.caption)
                         .foregroundColor(vm.emailSettings.smtpConfigured && !useMailApp ? BrandTheme.emeraldAccent : BrandTheme.tealDeep)
                         .lineLimit(2)

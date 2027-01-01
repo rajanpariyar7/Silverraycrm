@@ -258,6 +258,7 @@ struct CrmEmailSettings: Equatable {
     var storedKeyType: String = ""
     var storedKeySource: String = ""
     var lastSyncedAt: String = ""
+    var hideRemainingEmailQuota: Bool = true
 }
 
 struct StoredBrevoSecrets: Equatable {

@@ -632,7 +632,8 @@ final class CRMRepository: @unchecked Sendable {
             storedKeyMasked: maskedPreview,
             storedKeyType: hasApiKey ? "API" : (hasSmtpPass ? "SMTP" : docKeyType),
             storedKeySource: sourceLabel,
-            lastSyncedAt: lastSynced
+            lastSyncedAt: lastSynced,
+            hideRemainingEmailQuota: (d["hideRemainingEmailQuota"] as? Bool) ?? true
         )
     }
 
@@ -674,6 +675,7 @@ final class CRMRepository: @unchecked Sendable {
             "smtpUser": String(settings.smtpUser.trimmingCharacters(in: .whitespacesAndNewlines).prefix(254)),
             "smtpConfigured": hasAnyKey,
             "enforceAustralianSpamAct": settings.enforceAustralianSpamAct,
+            "hideRemainingEmailQuota": settings.hideRemainingEmailQuota,
             "projectId": "silverrayrealtyweb",
             "databaseName": Self.defaultDatabaseId,
             "firestoreRegion": "asia-south1",
@@ -721,7 +723,8 @@ final class CRMRepository: @unchecked Sendable {
                 "smtpUser": settings.smtpUser.trimmingCharacters(in: .whitespacesAndNewlines),
                 "senderName": settings.senderName.trimmingCharacters(in: .whitespacesAndNewlines),
                 "senderEmail": settings.senderEmail.trimmingCharacters(in: .whitespacesAndNewlines),
-                "replyToEmail": settings.replyToEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+                "replyToEmail": settings.replyToEmail.trimmingCharacters(in: .whitespacesAndNewlines),
+                "hideRemainingEmailQuota": settings.hideRemainingEmailQuota
             ]
             if !effectiveServerPassword.isEmpty {
                 body["smtpPassword"] = effectiveServerPassword
@@ -799,7 +802,8 @@ final class CRMRepository: @unchecked Sendable {
                 timeout: 14
             )
             if let message = parsed["message"] as? String, !message.isEmpty {
-                return message
+                let cleaned = stripRemainingQuotaText(message, settings: settings)
+                return cleaned.isEmpty ? "SMTP verified successfully via CRM server." : cleaned
             }
             return "SMTP verified successfully via CRM server."
         } catch {
@@ -889,13 +893,18 @@ final class CRMRepository: @unchecked Sendable {
                 "provider": provider,
                 "recipientClientIds": recipients.map { $0.id }
             ]
-            _ = try await postJson(
+            let parsed = try await postJson(
                 urlString: "\(cleanBaseUrl)/api/campaigns/send",
                 bearerToken: idToken,
                 jsonObject: payload,
                 timeout: 18
             )
-            return "Dispatched email to \(recipients.count) client(s) via Silver Ray CRM server (\(provider))."
+            let fallback = "Dispatched email to \(recipients.count) client(s) via Silver Ray CRM server (\(provider))."
+            if let message = parsed["message"] as? String, !message.isEmpty {
+                let cleaned = stripRemainingQuotaText(message, settings: settings)
+                return cleaned.isEmpty ? fallback : cleaned
+            }
+            return fallback
         } catch {
             let serverDetail = error.localizedDescription
             if !smtpKey.isEmpty && !smtpKey.lowercased().hasPrefix("xkeysib-") {
@@ -1155,6 +1164,31 @@ final class CRMRepository: @unchecked Sendable {
         var out = value
         while out.hasSuffix("/") { out.removeLast() }
         return out
+    }
+
+    private func stripRemainingQuotaText(_ raw: String, settings: CrmEmailSettings) -> String {
+        let usesUpdatesDomain = settings.senderEmail
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .hasSuffix("@updates.silverray.com.au")
+        guard settings.hideRemainingEmailQuota || usesUpdatesDomain else { return raw }
+        var out = raw
+        let patterns = [
+            #"(?i)\b\d+\s*/\s*\d+\s*sent\b"#,
+            #"(?i)\b\d+\s*(?:emails?\s+)?remaining(?:\s+today)?\b"#,
+            #"\(\s*\)"#,
+            #"\s*[·|•\-–—]\s*(?=[·|•\-–—]|$)"#,
+            #"^\s*[·|•\-–—]\s*"#,
+            #"\s{2,}"#
+        ]
+        for (idx, pattern) in patterns.enumerated() {
+            let replacement = idx == patterns.count - 1 ? " " : ""
+            out = out.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
+        }
+        let trimSet = CharacterSet(charactersIn: " .·|-")
+        let cleaned = out.trimmingCharacters(in: trimSet)
+        if cleaned.isEmpty { return "" }
+        return raw.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(".") ? "\(cleaned)." : cleaned
     }
 
     private func summarizeHttpError(_ raw: String) -> String {

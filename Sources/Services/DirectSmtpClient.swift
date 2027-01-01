@@ -25,6 +25,12 @@ enum DirectSmtpClient {
         let resolvedPort = (1...65535).contains(msg.port) ? msg.port : 587
         let implicitTls = msg.useImplicitTls || resolvedPort == 465
 
+        let fromAddr = sanitizeAddress(msg.fromEmail)
+        let toAddr = sanitizeAddress(msg.toEmail)
+        guard !fromAddr.isEmpty else { throw CRMServiceError.message("Sender email address is blank.") }
+        guard !toAddr.isEmpty else { throw CRMServiceError.message("Recipient email address is blank.") }
+        let senderDomain = extractDomain(from: fromAddr)
+
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
         let stream = session.streamTask(withHostName: resolvedHost, port: resolvedPort)
@@ -38,14 +44,14 @@ enum DirectSmtpClient {
         let greeting = try await readResponse(stream)
         try expectCode(greeting, allowed: [220], step: "greeting")
 
-        try await sendLine(stream, "EHLO silverray.com.au")
+        try await sendLine(stream, "EHLO \(senderDomain)")
         try expectCode(try await readResponse(stream), allowed: [250], step: "EHLO")
 
         if !implicitTls {
             try await sendLine(stream, "STARTTLS")
             try expectCode(try await readResponse(stream), allowed: [220], step: "STARTTLS")
             stream.startSecureConnection()
-            try await sendLine(stream, "EHLO silverray.com.au")
+            try await sendLine(stream, "EHLO \(senderDomain)")
             try expectCode(try await readResponse(stream), allowed: [250], step: "EHLO after STARTTLS")
         }
 
@@ -59,11 +65,6 @@ enum DirectSmtpClient {
         let passB64 = Data(msg.password.trimmingCharacters(in: .whitespacesAndNewlines).utf8).base64EncodedString()
         try await sendLine(stream, passB64)
         try expectCode(try await readResponse(stream), allowed: [235], step: "SMTP authentication")
-
-        let fromAddr = sanitizeAddress(msg.fromEmail)
-        let toAddr = sanitizeAddress(msg.toEmail)
-        guard !fromAddr.isEmpty else { throw CRMServiceError.message("Sender email address is blank.") }
-        guard !toAddr.isEmpty else { throw CRMServiceError.message("Recipient email address is blank.") }
 
         try await sendLine(stream, "MAIL FROM:<\(fromAddr)>")
         try expectCode(try await readResponse(stream), allowed: [250], step: "MAIL FROM")
@@ -101,13 +102,23 @@ enum DirectSmtpClient {
         }
         lines.append("Subject: \(encodeHeaderUtf8(msg.subject))")
         lines.append("Date: \(df.string(from: Date()))")
-        lines.append("Message-ID: <\(UUID().uuidString)@silverray.com.au>")
+        let senderDomain = extractDomain(from: fromAddr)
+        lines.append("Message-ID: <\(UUID().uuidString)@\(senderDomain)>")
         lines.append("MIME-Version: 1.0")
         lines.append("Content-Type: text/html; charset=UTF-8")
         lines.append("Content-Transfer-Encoding: base64")
         lines.append("")
         lines.append(bodyB64)
         return lines.joined(separator: "\r\n")
+    }
+
+    private static func extractDomain(from email: String) -> String {
+        guard let atIdx = email.lastIndex(of: "@") else { return "updates.silverray.com.au" }
+        let raw = String(email[email.index(after: atIdx)...])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9.\-]"#, with: "", options: .regularExpression)
+        return raw.contains(".") ? raw : "updates.silverray.com.au"
     }
 
     private static func formatAddressHeader(name: String, email: String) -> String {
