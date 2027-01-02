@@ -2,163 +2,156 @@ import SwiftUI
 
 struct LoginView: View {
     @EnvironmentObject private var vm: CRMViewModel
-    @State private var email: String = ""
-    @State private var password: String = ""
-    @State private var showPassword: Bool = false
+    @State private var email = ""
+    @State private var password = ""
+    @State private var showPassword = false
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                Spacer(minLength: 24)
-
-                Image("SilverRayLogo")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 170, height: 74)
-                    .accessibilityLabel("Silver Ray Realty")
-
-                Text("Silver Ray Realty")
-                    .font(.title2.weight(.bold))
-                    .foregroundColor(BrandTheme.slateInk)
-
-                Text("Login")
-                    .font(.headline.weight(.semibold))
-                    .foregroundColor(BrandTheme.tealDeep)
-
-                VStack(spacing: 12) {
-                    if let error = vm.errorMessage, !error.isEmpty {
-                        Text(error)
-                            .font(.footnote)
-                            .foregroundColor(BrandTheme.errorCrimson)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                            .background(BrandTheme.errorContainer)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-
-                    if let status = vm.statusBanner, !status.isEmpty {
-                        Text(status)
-                            .font(.footnote)
-                            .foregroundColor(BrandTheme.emeraldAccent)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                            .background(BrandTheme.successContainer)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-
-                    TextField("", text: $email, prompt: Text("Email Address").foregroundColor(BrandTheme.slateMuted))
-                        .foregroundColor(BrandTheme.slateInk)
-                        .textContentType(.emailAddress)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .padding(12)
-                        .background(BrandTheme.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .stroke(BrandTheme.mintBorder, lineWidth: 1)
-                        )
-
-                    HStack {
-                        Group {
-                            if showPassword {
-                                TextField("", text: $password, prompt: Text("Password").foregroundColor(BrandTheme.slateMuted))
-                            } else {
-                                SecureField("", text: $password, prompt: Text("Password").foregroundColor(BrandTheme.slateMuted))
-                            }
-                        }
-                        .foregroundColor(BrandTheme.slateInk)
-                        .textContentType(.password)
-
-                        Button {
-                            showPassword.toggle()
-                        } label: {
-                            Image(systemName: showPassword ? "eye.slash" : "eye")
-                                .foregroundColor(BrandTheme.slateMuted)
-                        }
-                        .accessibilityLabel(showPassword ? "Hide password" : "Show password")
-                    }
-                    .padding(12)
-                    .background(BrandTheme.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .stroke(BrandTheme.mintBorder, lineWidth: 1)
-                    )
-
-                    HStack {
-                        Spacer()
-                        Button("Forgot Password?") {
-                            vm.sendPasswordReset(email)
-                        }
-                        .font(.footnote.weight(.semibold))
-                        .foregroundColor(BrandTheme.tealDeep)
-                        .disabled(vm.isLoading)
-                    }
-
-                    Button {
-                        vm.signInWithEmail(email, password)
-                    } label: {
-                        HStack {
-                            if vm.isLoading {
-                                ProgressView()
-                                    .tint(.white)
-                            } else {
-                                Text("Login")
-                                    .fontWeight(.semibold)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(BrandTheme.tealPrimary)
-                        .foregroundColor(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-                    .disabled(vm.isLoading)
-
-                    Text("or")
-                        .font(.footnote)
-                        .foregroundColor(BrandTheme.slateMuted)
-
-                    Button {
-                        vm.signInWithGoogle()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "g.circle.fill")
-                                .font(.title3)
-                                .foregroundColor(BrandTheme.tealDeep)
-                            Text("Sign in with Google")
-                                .fontWeight(.semibold)
-                                .foregroundColor(BrandTheme.slateInk)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(BrandTheme.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .stroke(BrandTheme.mintBorder, lineWidth: 1)
-                        )
-                    }
-                    .disabled(vm.isLoading)
-                }
-                .padding(20)
-                .background(BrandTheme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(BrandTheme.mintBorder, lineWidth: 1)
+        NavigationStack {
+            ZStack {
+                LinearGradient(
+                    colors: [SilverRayTheme.inkBlack, SilverRayTheme.inkTeal],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
                 )
-                .frame(maxWidth: 480)
+                .ignoresSafeArea()
 
-                Text("Authorized Silver Ray Realty staff account required.")
-                    .font(.caption)
-                    .foregroundColor(BrandTheme.slateMuted)
-                    .multilineTextAlignment(.center)
+                ScrollView {
+                    VStack(spacing: 20) {
+                        Spacer(minLength: 36)
+
+                        VStack(spacing: 18) {
+                            Image("SilverRayLogo")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(height: 64)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .background(Color.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(SilverRayTheme.borderMint, lineWidth: 1)
+                                )
+
+                            VStack(spacing: 4) {
+                                Text("Sign in to Silver Ray CRM")
+                                    .font(.title3.bold())
+                                    .foregroundStyle(SilverRayTheme.inkBlack)
+                                Text("Enter your account credentials to continue")
+                                    .font(.subheadline)
+                                    .foregroundStyle(SilverRayTheme.textMuted)
+                            }
+
+                            if let err = vm.errorMessage {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: "exclamationmark.circle.fill")
+                                        .foregroundStyle(.red)
+                                    Text(err)
+                                        .font(.caption)
+                                        .foregroundStyle(Color(red: 0.6, green: 0.1, blue: 0.1))
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                                .background(Color.red.opacity(0.08))
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                            }
+
+                            if !vm.statusMessage.isEmpty {
+                                Text(vm.statusMessage)
+                                    .font(.caption)
+                                    .foregroundStyle(SilverRayTheme.deepTeal)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(12)
+                                    .background(SilverRayTheme.aquaSoft)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                            }
+
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Email Address")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(SilverRayTheme.inkBlack)
+                                TextField("name@silverray.com.au", text: $email)
+                                    .textInputAutocapitalization(.never)
+                                    .keyboardType(.emailAddress)
+                                    .autocorrectionDisabled()
+                                    .padding(12)
+                                    .background(SilverRayTheme.surfaceMint)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .stroke(SilverRayTheme.borderMint, lineWidth: 1)
+                                    )
+
+                                HStack {
+                                    Text("Password")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(SilverRayTheme.inkBlack)
+                                    Spacer()
+                                    Button("Forgot password?") {
+                                        Task { await vm.sendPasswordReset(email: email) }
+                                    }
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(SilverRayTheme.deepTeal)
+                                }
+
+                                HStack {
+                                    Group {
+                                        if showPassword {
+                                            TextField("Enter your password", text: $password)
+                                        } else {
+                                            SecureField("Enter your password", text: $password)
+                                        }
+                                    }
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+
+                                    Button {
+                                        showPassword.toggle()
+                                    } label: {
+                                        Image(systemName: showPassword ? "eye.slash" : "eye")
+                                            .foregroundStyle(SilverRayTheme.textMuted)
+                                    }
+                                }
+                                .padding(12)
+                                .background(SilverRayTheme.surfaceMint)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .stroke(SilverRayTheme.borderMint, lineWidth: 1)
+                                )
+                            }
+
+                            Button {
+                                Task { await vm.signIn(email: email, password: password) }
+                            } label: {
+                                HStack {
+                                    if vm.isLoading {
+                                        ProgressView().tint(SilverRayTheme.aquaMint)
+                                    }
+                                    Text(vm.isLoading ? "Signing In..." : "Sign In")
+                                        .fontWeight(.semibold)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(SilverRayTheme.inkBlack)
+                                .foregroundStyle(.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                            }
+                            .disabled(email.isEmpty || password.isEmpty || vm.isLoading)
+                        }
+                        .padding(24)
+                        .background(Color.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                        .shadow(color: .black.opacity(0.25), radius: 18, y: 10)
+
+                        Text("Silver Ray Realty · Geebung, QLD")
+                            .font(.caption)
+                            .foregroundStyle(SilverRayTheme.aquaMint.opacity(0.85))
+                    }
+                    .padding()
+                }
             }
-            .padding(20)
         }
-        .background(BrandTheme.backdropGradient.ignoresSafeArea())
     }
 }

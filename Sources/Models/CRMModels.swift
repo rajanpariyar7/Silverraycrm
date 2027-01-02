@@ -1,17 +1,9 @@
 import Foundation
 
-enum UserRole: String, Codable, Equatable {
+enum UserRole: String, Codable {
     case superAdmin = "SUPER_ADMIN"
     case admin = "ADMIN"
     case salesperson = "SALESPERSON"
-
-    var displayLabel: String {
-        switch self {
-        case .superAdmin: return "SUPER ADMIN"
-        case .admin: return "ADMIN"
-        case .salesperson: return "SALESPERSON"
-        }
-    }
 
     var isAdminOrHigher: Bool {
         self == .superAdmin || self == .admin
@@ -21,226 +13,17 @@ enum UserRole: String, Codable, Equatable {
         self == .superAdmin
     }
 
-    static func fromRaw(_ raw: String?) -> UserRole? {
-        guard let normalized = raw?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
-              !normalized.isEmpty else { return nil }
-        return UserRole(rawValue: normalized)
-    }
-}
-
-enum CRMMenuDestination: String, CaseIterable, Identifiable {
-    case dashboard
-    case clients
-    case leads
-    case tasks
-    case birthdays
-    case sendEmail
-    case emailTemplates
-    case emailCampaigns
-    case history
-    case reports
-    case bulkSms
-    case birthdayEmails
-    case salespeople
-    case emailSettings
-
-    var id: String { rawValue }
-
-    var title: String {
+    var displayLabel: String {
         switch self {
-        case .dashboard: return "Dashboard"
-        case .clients: return "Clients"
-        case .leads: return "Leads"
-        case .tasks: return "My Tasks"
-        case .birthdays: return "Birthdays"
-        case .sendEmail: return "Send Email"
-        case .emailTemplates: return "Email Templates"
-        case .emailCampaigns: return "Email Campaigns"
-        case .history: return "Communication History"
-        case .reports: return "Reports"
-        case .bulkSms: return "Bulk SMS & Offers"
-        case .birthdayEmails: return "Birthday Emails"
-        case .salespeople: return "Salespeople"
-        case .emailSettings: return "Email & SMTP Settings"
+        case .superAdmin: return "Super Admin"
+        case .admin: return "Admin"
+        case .salesperson: return "Salesperson"
         }
     }
-
-    var bottomBarTitle: String {
-        switch self {
-        case .dashboard: return "Home"
-        case .clients: return "Clients"
-        case .leads: return "Pipeline"
-        case .tasks: return "Tasks"
-        case .sendEmail: return "Send Email"
-        default: return title
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .dashboard: return "square.grid.2x2"
-        case .clients: return "person.2"
-        case .leads: return "chart.bar.xaxis"
-        case .tasks: return "checkmark.square"
-        case .birthdays: return "gift"
-        case .sendEmail: return "envelope"
-        case .emailTemplates: return "doc.text"
-        case .emailCampaigns: return "paperplane"
-        case .history: return "clock.arrow.circlepath"
-        case .reports: return "chart.bar"
-        case .bulkSms: return "bubble.left"
-        case .birthdayEmails: return "envelope.badge"
-        case .salespeople: return "person.3"
-        case .emailSettings: return "gearshape"
-        }
-    }
-
-    static var bottomBarTabs: [CRMMenuDestination] {
-        [.dashboard, .clients, .leads, .tasks, .sendEmail]
-    }
-
-    static func visibleMenuItems(for role: UserRole) -> [CRMMenuDestination] {
-        allCases.filter { item in
-            switch item {
-            case .bulkSms, .birthdayEmails, .emailSettings:
-                return role.isSuperAdmin
-            case .salespeople:
-                return role.isAdminOrHigher
-            default:
-                return true
-            }
-        }
-    }
-}
-
-struct CrmUser: Identifiable, Equatable {
-    var id: String { uid }
-    let uid: String
-    let name: String
-    let email: String
-    let role: UserRole
-    let status: String
-    var title: String = ""
-    var branch: String = "Geebung HQ, QLD"
-    var phone: String = ""
-
-    var firstName: String {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.split(separator: " ").first.map(String.init) ?? trimmed
-    }
-
-    var initials: String {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.first.map { String($0).uppercased() } ?? "S"
-    }
-}
-
-struct CrmClient: Identifiable, Equatable, Hashable {
-    var id: String = ""
-    var firstName: String = ""
-    var lastName: String = ""
-    var fullName: String = ""
-    var email: String = ""
-    var mobile: String = ""
-    var altPhone: String = ""
-    var dateOfBirth: String = ""
-    var birthdayReminderEnabled: Bool = true
-    var suburb: String = ""
-    var state: String = "QLD"
-    var postcode: String = ""
-    var classification: String = "Buyer"
-    var status: String = "Active"
-    var priority: String = "Medium"
-    var interestedProperty: String = ""
-    var budgetRange: String = ""
-    var notes: String = ""
-    var assignedSalespersonId: String = ""
-    var assignedSalespersonName: String = ""
-    var marketingConsent: Bool = true
-    var emailSubscriptionStatus: String = "Subscribed"
-}
-
-struct CrmLead: Identifiable, Equatable {
-    var id: String = ""
-    var clientId: String = ""
-    var clientName: String = ""
-    var title: String = ""
-    var stage: String = "New"
-    var status: String = "Active"
-    var propertyInterest: String = ""
-    var estimatedValue: String = ""
-    var assignedSalespersonId: String = ""
-    var assignedSalespersonName: String = ""
-    var updatedAt: String = ""
-}
-
-struct CrmTask: Identifiable, Equatable {
-    var id: String = ""
-    var title: String = ""
-    var description: String = ""
-    var clientId: String = ""
-    var clientName: String = ""
-    var dueDate: String = ""
-    var priority: String = "Medium"
-    var status: String = "Open"
-    var assignedSalespersonId: String = ""
-    var assignedSalespersonName: String = ""
-}
-
-struct CrmEmailLog: Identifiable, Equatable {
-    var id: String = ""
-    var clientId: String = ""
-    var clientName: String = ""
-    var recipientEmail: String = ""
-    var subject: String = ""
-    var provider: String = "Brevo"
-    var status: String = "sent"
-    var senderName: String = ""
-    var error: String = ""
-    var timestamp: String = ""
-    var timestampEpochMs: TimeInterval = 0
-}
-
-struct SmsCampaign: Identifiable, Equatable {
-    var id: String = ""
-    var name: String = ""
-    var message: String = ""
-    var status: String = "Completed"
-    var createdAt: String = ""
-}
-
-struct BirthdayEmailConfig: Equatable {
-    var enabled: Bool = false
-    var subject: String = "Happy Birthday from Silver Ray Realty!"
-    var senderName: String = "Silver Ray Realty Australia"
-    var senderEmail: String = "noreply@updates.silverray.com.au"
-    var provider: String = "Brevo"
-}
-
-struct EmailTemplate: Identifiable, Equatable, Hashable {
-    var id: String = ""
-    var name: String = ""
-    var category: String = "Custom Templates"
-    var subject: String = ""
-    var body: String = ""
-    var imageUrl: String = ""
-    var isMarketing: Bool = true
-    var status: String = "Active"
-}
-
-struct SmsTemplate: Identifiable, Equatable, Hashable {
-    var id: String = ""
-    var name: String = ""
-    var category: String = "Custom Templates"
-    var message: String = ""
-    var isMarketing: Bool = true
-    var status: String = "Active"
 }
 
 struct CrmEmailSettings: Equatable {
     var companyName: String = "Silver Ray Realty Pty Ltd"
-    var companyPhone: String = "+61 7 3544 6165"
-    var companyEmail: String = "info@silverray.com.au"
     var emailProvider: String = "Brevo"
     var senderName: String = "Silver Ray Realty Australia"
     var senderEmail: String = "noreply@updates.silverray.com.au"
@@ -249,73 +32,249 @@ struct CrmEmailSettings: Equatable {
     var smtpPort: Int = 587
     var smtpSecure: Bool = false
     var smtpUser: String = "c52c87001@smtp-brevo.com"
+    var smtpApiKey: String = ""
     var smtpConfigured: Bool = false
     var enforceAustralianSpamAct: Bool = true
-    var apiBaseUrl: String = ""
-    var hasBrevoApiKey: Bool = false
-    var hasSmtpPassword: Bool = false
-    var storedKeyMasked: String = ""
-    var storedKeyType: String = ""
-    var storedKeySource: String = ""
-    var lastSyncedAt: String = ""
-    var hideRemainingEmailQuota: Bool = true
 }
 
-struct StoredBrevoSecrets: Equatable {
-    var brevoApiKey: String = ""
-    var smtpPassword: String = ""
-    var apiBaseUrl: String = ""
-    var sourceDoc: String = ""
+enum LeadStage: String, CaseIterable, Codable, Identifiable {
+    case newLead = "NEW_LEAD"
+    case contacted = "CONTACTED"
+    case appraisalBooked = "APPRAISAL_BOOKED"
+    case listed = "LISTED"
+    case inspection = "INSPECTION"
+    case negotiation = "NEGOTIATION"
+    case underContract = "UNDER_CONTRACT"
+    case settled = "SETTLED"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .newLead: return "New Lead"
+        case .contacted: return "Contacted"
+        case .appraisalBooked: return "Appraisal"
+        case .listed: return "Listed"
+        case .inspection: return "Inspection"
+        case .negotiation: return "Negotiation"
+        case .underContract: return "Contract"
+        case .settled: return "Settled"
+        }
+    }
+
+    var nextStage: LeadStage {
+        let all = LeadStage.allCases
+        guard let idx = all.firstIndex(of: self), idx + 1 < all.count else { return self }
+        return all[idx + 1]
+    }
 }
 
-struct CanonicalStaffEntry {
-    let canonicalUid: String
+enum TaskPriority: String, CaseIterable, Codable, Identifiable {
+    case high = "HIGH"
+    case medium = "MEDIUM"
+    case low = "LOW"
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+}
+
+struct CRMUser: Identifiable, Codable, Hashable {
+    let id: String
     let name: String
     let email: String
     let role: UserRole
     let title: String
-    let branch: String
-    let phone: String
+    var branch: String = "Geebung HQ, QLD"
 }
 
-enum CanonicalRoster {
+struct ClientRecord: Identifiable, Codable, Hashable {
+    let id: String
+    var firstName: String
+    var lastName: String
+    var email: String
+    var mobile: String
+    var suburb: String
+    var state: String
+    var postcode: String
+    var classification: String
+    var interestedProperty: String
+    var budgetRange: String
+    var assignedSalespersonId: String
+    var assignedSalespersonName: String
+    var marketingConsent: Bool
+    var dateOfBirth: String
+    var notes: String = ""
+
+    var fullName: String { "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces) }
+}
+
+struct LeadRecord: Identifiable, Codable, Hashable {
+    let id: String
+    var title: String
+    var clientId: String
+    var clientName: String
+    var propertyAddress: String
+    var estimatedValueAud: Int
+    var stage: LeadStage
+    var assignedSalespersonId: String
+    var assignedSalespersonName: String
+}
+
+struct CRMTask: Identifiable, Codable, Hashable {
+    let id: String
+    var title: String
+    var clientId: String
+    var clientName: String
+    var dueDate: String
+    var dueTime: String
+    var category: String
+    var priority: TaskPriority
+    var completed: Bool
+    var assignedSalespersonId: String
+    var assignedSalespersonName: String
+}
+
+struct BirthdayReminder: Identifiable, Hashable {
+    var id: String { client.id }
+    let client: ClientRecord
+    let daysUntil: Int
+    let nextBirthdayDisplay: String
+    let turningAge: Int
+}
+
+struct CommunicationLog: Identifiable, Codable, Hashable {
+    let id: String
+    var clientId: String
+    var clientName: String
+    var channel: String
+    var subject: String
+    var summary: String
+    var timestamp: String
+    var staffName: String
+}
+
+struct EmailTemplateModel: Identifiable, Codable, Hashable {
+    let id: String
+    var name: String
+    var category: String
+    var subject: String
+    var bodyHtml: String
+    var imageUrl: String
+    var imageLinkUrl: String
+    var imageAlt: String
+}
+
+struct SMSTemplateModel: Identifiable, Codable, Hashable {
+    let id: String
+    var name: String
+    var category: String
+    var messageBody: String
+}
+
+enum BulkEmailProvider: String, CaseIterable, Identifiable {
+    case brevo = "Brevo SMTP (CRM Relay)"
+    case gmail = "Gmail Workspace OAuth"
+    case resend = "Resend Bulk API"
+    case sendgrid = "SendGrid Mail v3"
+    case custom = "Custom Email API"
+    var id: String { rawValue }
+}
+
+enum BulkSMSProvider: String, CaseIterable, Identifiable {
+    case crmRelay = "CRM Verified SMS Relay"
+    case twilio = "Twilio SMS"
+    case messageMedia = "MessageMedia AU"
+    case clickSend = "ClickSend AU"
+    case custom = "Custom SMS API"
+    var id: String { rawValue }
+}
+
+enum StaffRoster {
     static let superAdminEmail = "rajanpariyar.com.np@gmail.com"
     static let canonicalAdminEmail = "aroon.silverray@gmail.com"
-
-    static let entries: [CanonicalStaffEntry] = [
-        CanonicalStaffEntry(
-            canonicalUid: "user_admin_rajan",
-            name: "Rajan Pariyar",
-            email: superAdminEmail,
-            role: .superAdmin,
-            title: "Super Admin & Principal",
-            branch: "Geebung HQ, QLD",
-            phone: "+61 400 100 001"
-        ),
-        CanonicalStaffEntry(
-            canonicalUid: "user_sales_aroon",
-            name: "Aroon Rajbhandari",
-            email: canonicalAdminEmail,
-            role: .admin,
-            title: "CRM Administrator",
-            branch: "Geebung HQ, QLD",
-            phone: "+61 400 100 012"
-        ),
-        CanonicalStaffEntry(canonicalUid: "user_sales_rental", name: "Rental Silver Ray", email: "rental.silverray@gmail.com", role: .salesperson, title: "Property & Rental Consultant", branch: "Geebung HQ, QLD", phone: "+61 400 100 002"),
-        CanonicalStaffEntry(canonicalUid: "user_sales_marcus", name: "Salesperson Silver Ray", email: "salesperson.silverray@gmail.com", role: .salesperson, title: "Property Sales Consultant", branch: "Geebung HQ, QLD", phone: "+61 400 100 003"),
-        CanonicalStaffEntry(canonicalUid: "user_sales_nabin", name: "Nabin (REA1)", email: "rea1.silverray@gmail.com", role: .salesperson, title: "Real Estate Agent", branch: "Geebung HQ, QLD", phone: "+61 400 100 004"),
-        CanonicalStaffEntry(canonicalUid: "user_sales_jatinder", name: "Jatinder (REA)", email: "rea.silverray@gmail.com", role: .salesperson, title: "Real Estate Agent", branch: "Geebung HQ, QLD", phone: "+61 400 100 005"),
-        CanonicalStaffEntry(canonicalUid: "user_sales_jasprincii", name: "Jasprincii BDM Head", email: "bdmhead.silverray@gmail.com", role: .salesperson, title: "BDM Head & Salesperson", branch: "Geebung HQ, QLD", phone: "+61 400 100 006"),
-        CanonicalStaffEntry(canonicalUid: "user_sales_silverrayrealty", name: "Silver Ray Realty Team", email: "silverrayrealty@gmail.com", role: .salesperson, title: "Property Sales Consultant", branch: "Geebung HQ, QLD", phone: "+61 400 100 007"),
-        CanonicalStaffEntry(canonicalUid: "user_sales_liam", name: "Salesperson 1", email: "salesperson1.silverray@gmail.com", role: .salesperson, title: "Property Sales Consultant", branch: "Geebung HQ, QLD", phone: "+61 400 100 008"),
-        CanonicalStaffEntry(canonicalUid: "user_sales_robin", name: "Salesperson 2", email: "salesperson2.silverray@gmail.com", role: .salesperson, title: "Property Sales Consultant", branch: "Geebung HQ, QLD", phone: "+61 400 100 009"),
-        CanonicalStaffEntry(canonicalUid: "user_sales_ash", name: "Ash BDM", email: "bdm.silverray@gmail.com", role: .salesperson, title: "Business Development Manager", branch: "Geebung HQ, QLD", phone: "+61 400 100 010"),
-        CanonicalStaffEntry(canonicalUid: "user_sales_sarah", name: "Sales Director", email: "salesdirector.silverray@gmail.com", role: .salesperson, title: "Sales Director", branch: "Geebung HQ, QLD", phone: "+61 400 100 011")
+    static let superAdminEmails: Set<String> = [
+        "rajanpariyar.com.np@gmail.com",
+        "aroon.silverray@gmail.com",
+        "silverrayrealty@gmail.com",
     ]
 
-    static func findByEmail(_ email: String?) -> CanonicalStaffEntry? {
-        guard let norm = email?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              !norm.isEmpty else { return nil }
-        return entries.first { $0.email == norm }
+    static func isSuperAdminEmail(_ email: String) -> Bool {
+        superAdminEmails.contains(email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     }
+
+    static let allStaff: [CRMUser] = [
+        CRMUser(id: "user_admin_rajan", name: "Rajan Pariyar", email: superAdminEmail, role: .superAdmin, title: "Super Admin & Principal"),
+        CRMUser(id: "user_sales_aroon", name: "Aroon Rajbhandari", email: canonicalAdminEmail, role: .superAdmin, title: "Super Administrator"),
+        CRMUser(id: "user_sales_rental", name: "Rental Silver Ray", email: "rental.silverray@gmail.com", role: .salesperson, title: "Property & Rental Consultant"),
+        CRMUser(id: "user_sales_marcus", name: "Salesperson Silver Ray", email: "salesperson.silverray@gmail.com", role: .salesperson, title: "Property Sales Consultant"),
+        CRMUser(id: "user_sales_nabin", name: "Nabin (REA1)", email: "rea1.silverray@gmail.com", role: .salesperson, title: "Real Estate Agent"),
+        CRMUser(id: "user_sales_jatinder", name: "Jatinder (REA)", email: "rea.silverray@gmail.com", role: .salesperson, title: "Real Estate Agent"),
+        CRMUser(id: "user_sales_jasprincii", name: "Jasprincii BDM Head", email: "bdmhead.silverray@gmail.com", role: .salesperson, title: "BDM Head & Salesperson"),
+        CRMUser(id: "user_sales_silverrayrealty", name: "Silver Ray Realty", email: "silverrayrealty@gmail.com", role: .superAdmin, title: "Super Administrator"),
+        CRMUser(id: "user_sales_liam", name: "Salesperson 1", email: "salesperson1.silverray@gmail.com", role: .salesperson, title: "Property Sales Consultant"),
+        CRMUser(id: "user_sales_robin", name: "Salesperson 2", email: "salesperson2.silverray@gmail.com", role: .salesperson, title: "Property Sales Consultant"),
+        CRMUser(id: "user_sales_ash", name: "Ash BDM", email: "bdm.silverray@gmail.com", role: .salesperson, title: "Business Development Manager"),
+        CRMUser(id: "user_sales_sarah", name: "Sales Director", email: "salesdirector.silverray@gmail.com", role: .salesperson, title: "Sales Director"),
+    ]
+
+    static func resolveByEmail(_ email: String) -> CRMUser? {
+        let normalized = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return allStaff.first { $0.email.lowercased() == normalized }
+    }
+}
+
+enum DefaultTemplatesCatalog {
+    static let emailTemplates: [EmailTemplateModel] = [
+        EmailTemplateModel(
+            id: "tpl_offer_buy_sell_rent",
+            name: "Exclusive Buy, Sell & Rent Offers",
+            category: "Offers & Discounts",
+            subject: "Exclusive Silver Ray Offer for {{firstName}} — Buy, Sell or Lease",
+            bodyHtml: "<p>Hi {{firstName}},</p><p>Save on your next move across North Brisbane & QLD with Silver Ray Realty.</p><p>Warm regards,<br/>{{salespersonName}} — Silver Ray Realty</p>",
+            imageUrl: "https://silverray.com.au/wp-content/uploads/offer-banner.jpg",
+            imageLinkUrl: "https://silverray.com.au/offers",
+            imageAlt: "Silver Ray Realty Property Offers"
+        ),
+        EmailTemplateModel(
+            id: "tpl_new_listings",
+            name: "North Brisbane New Listings",
+            category: "Listings",
+            subject: "Just Listed in Geebung & North Brisbane for {{firstName}}",
+            bodyHtml: "<p>Hi {{firstName}},</p><p>Preview our newest residential listings across Geebung, Chermside & North Brisbane before open homes.</p><p>Warm regards,<br/>{{salespersonName}}</p>",
+            imageUrl: "https://silverray.com.au/wp-content/uploads/listings-banner.jpg",
+            imageLinkUrl: "https://silverray.com.au/listings",
+            imageAlt: "Silver Ray Realty New Listings"
+        ),
+        EmailTemplateModel(
+            id: "tpl_birthday_wishes",
+            name: "Warm Client Birthday Wishes",
+            category: "Birthday",
+            subject: "Happy Birthday {{firstName}} from Silver Ray Realty!",
+            bodyHtml: "<p>Dear {{firstName}},</p><p>Wishing you a wonderful birthday and year ahead! Thank you for being part of the Silver Ray Realty community.</p><p>Warmest wishes,<br/>{{salespersonName}}</p>",
+            imageUrl: "https://silverray.com.au/wp-content/uploads/birthday-banner.jpg",
+            imageLinkUrl: "https://silverray.com.au",
+            imageAlt: "Happy Birthday from Silver Ray Realty"
+        ),
+        EmailTemplateModel(
+            id: "tpl_festival_greetings",
+            name: "Season & Festival Greetings",
+            category: "Festival",
+            subject: "Warm Festive Wishes {{firstName}} — Silver Ray Realty",
+            bodyHtml: "<p>Dear {{firstName}},</p><p>Wishing you and your family health, joy and prosperity this festive season.</p><p>Warm regards,<br/>{{salespersonName}}</p>",
+            imageUrl: "https://silverray.com.au/wp-content/uploads/festival-banner.jpg",
+            imageLinkUrl: "https://silverray.com.au",
+            imageAlt: "Silver Ray Realty Festive Greetings"
+        )
+    ]
+
+    static let smsTemplates: [SMSTemplateModel] = [
+        SMSTemplateModel(id: "sms_buy_offer", name: "Buyers Discount & Pre-Market Offer", category: "Buy Offer", messageBody: "Hi {{firstName}}, Silver Ray Realty has exclusive off-market QLD homes with reduced buyer settlement incentives this month. Call {{salespersonName}} today. Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_sell_offer", name: "Sell With Zero Marketing Package", category: "Sell Offer", messageBody: "Hi {{firstName}}, thinking of selling in Geebung or Brisbane North? List this month with $0 upfront photography & marketing bonus via Silver Ray Realty! Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_rent_offer", name: "Rental Appraisal & Management Offer", category: "Rent Offer", messageBody: "Hi {{firstName}}, landlords: enjoy 2 months fee-free rental management + free rental yield appraisal with Silver Ray Realty. Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_birthday", name: "Birthday Wishes SMS", category: "Birthday", messageBody: "Happy Birthday {{firstName}}! Wishing you health, joy and success from {{salespersonName}} & Silver Ray Realty Australia. Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_dashain", name: "Dashain Festival Greetings", category: "Festival", messageBody: "Happy Vijaya Dashami {{firstName}}! May Goddess Durga bless you & your family with peace & prosperity — Silver Ray Realty. Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_tihar", name: "Tihar / Deepawali Wishes", category: "Festival", messageBody: "Happy Tihar & Deepawali {{firstName}}! Wishing your home light, happiness and prosperity from Silver Ray Realty. Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_christmas", name: "Christmas Greetings", category: "Festival", messageBody: "Merry Christmas {{firstName}}! Wishing you & your family a joyful festive season from Silver Ray Realty QLD. Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_intl_ny", name: "International New Year", category: "New Year", messageBody: "Happy New Year {{firstName}}! Wishing you fresh opportunities & dream homes in the year ahead — Silver Ray Realty. Reply STOP to opt out."),
+        SMSTemplateModel(id: "sms_nepali_ny", name: "Nepali New Year (Nawa Barsha)", category: "New Year", messageBody: "Nawa Barsha ko Subhakamana {{firstName}}! Wishing you joy & prosperity this Nepali New Year from Silver Ray Realty. Reply STOP to opt out.")
+    ]
 }
